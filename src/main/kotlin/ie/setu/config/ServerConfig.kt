@@ -5,6 +5,7 @@ import ie.setu.controllers.UserController
 import ie.setu.utils.jsonObjectMapper
 import io.javalin.Javalin
 import io.javalin.config.JavalinConfig
+import io.javalin.http.HttpStatus
 import io.javalin.json.JavalinJackson
 import io.javalin.openapi.plugin.OpenApiPlugin
 import io.javalin.openapi.plugin.redoc.ReDocPlugin
@@ -12,12 +13,14 @@ import io.javalin.openapi.plugin.swagger.SwaggerPlugin
 import io.javalin.plugin.bundled.JavalinVuePlugin
 import io.javalin.vue.VueComponent
 
+private const val DEFAULT_PORT = 8080
+
 class ServerConfig {
     private fun getRemoteAssignedPort(): Int {
         val remotePort = System.getenv("PORT")
         return if (remotePort != null) {
             Integer.parseInt(remotePort)
-        } else 8080
+        } else DEFAULT_PORT
     }
 
     fun startJavalinService(port: Int = getRemoteAssignedPort()): Javalin {
@@ -28,7 +31,9 @@ class ServerConfig {
                     builder.info { info ->
                         info.title("Health Tracker API")
                         info.version("1.0.0")
-                        info.description("This API provides endpoints for handling CRUD operations on the Health Tracker data.")
+                        info.description(
+                            "This API provides endpoints for handling CRUD operations on the Health Tracker data."
+                        )
                     }
                 }
             })
@@ -37,10 +42,10 @@ class ServerConfig {
             config.jsonMapper(
                 JavalinJackson(jsonObjectMapper())
             )
-            config.routes.exception(Exception::class.java) { e, ctx ->
+            config.routes.exception(Exception::class.java) { e, _ ->
                 e.printStackTrace()
             }
-            config.routes.error(404) { ctx ->
+            config.routes.error(HttpStatus.NOT_FOUND) { ctx ->
                 ctx.json("404 - Not Found")
             }
             registerRoutes(config)
@@ -77,7 +82,10 @@ class ServerConfig {
         config.routes.get("/activities", VueComponent("<activity-overview></activity-overview>"))
         config.routes.get("/activities/{activity-id}", VueComponent("<activity-detail></activity-detail>"))
         config.routes.get("/users/{user-id}", VueComponent("<user-profile></user-profile>"))
-        config.routes.get("/users/{user-id}/activities", VueComponent("<user-activity-overview></user-activity-overview>"))
+        config.routes.get(
+            "/users/{user-id}/activities",
+            VueComponent("<user-activity-overview></user-activity-overview>")
+        )
 
     }
 }

@@ -5,10 +5,13 @@ import org.jetbrains.exposed.sql.Table
 // SRP - Responsibility is to manage one user.
 //       Database wise, this is the table object.
 
+private const val NAME_LENGTH = 100
+private const val EMAIL_LENGTH = 255
+
 object Users : Table("users") {
     val id = integer("id").autoIncrement()
-    val name = varchar("name", 100)
-    val email = varchar("email", 255)
+    val name = varchar("name", NAME_LENGTH)
+    val email = varchar("email", EMAIL_LENGTH)
 
     override val primaryKey = PrimaryKey(id, name = "PK_Users_ID")
 }

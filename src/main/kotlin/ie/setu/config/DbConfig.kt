@@ -11,27 +11,27 @@ import org.postgresql.util.PSQLException
 class DbConfig {
 
     private val logger = KotlinLogging.logger {}
-    private lateinit var dbConfig: Database
+    private lateinit var database: Database
 
     fun getDbConnection(): Database {
 
         val rawHost = System.getenv("POSTGRESQL_HOST") ?: "localhost"
-        val PGHOST = rawHost.substringAfterLast("://")
-        val PGPORT = System.getenv("POSTGRESQL_SERVICE_PORT") ?: "5432"
-        val PGDATABASE = System.getenv("POSTGRESQL_DATABASE") ?: ""
-        val PGUSER = System.getenv("POSTGRESQL_USER") ?: "sa"
-        val PGPASSWORD = System.getenv("POSTGRESQL_PASSWORD") ?: ""
+        val pgHost = rawHost.substringAfterLast("://")
+        val pgPort = System.getenv("POSTGRESQL_SERVICE_PORT") ?: "5432"
+        val pgDatabase = System.getenv("POSTGRESQL_DATABASE") ?: ""
+        val pgUser = System.getenv("POSTGRESQL_USER") ?: "sa"
+        val pgPassword = System.getenv("POSTGRESQL_PASSWORD") ?: ""
 
         try {
-            logger.info { "Starting DB Connection...PGHOST: $PGHOST" }
+            logger.info { "Starting DB Connection...PGHOST: $pgHost" }
 
-            if (PGHOST == "localhost"){
+            if (pgHost == "localhost"){
                 logger.info { "Using local h2 instance for development." }
-                dbConfig = Database.connect(
+                database = Database.connect(
                     url = "jdbc:h2:mem:test;DB_CLOSE_DELAY=-1",
                     driver = "org.h2.Driver",
-                    user = PGUSER,
-                    password = PGPASSWORD
+                    user = pgUser,
+                    password = pgPassword
                 )
                 transaction {
                     SchemaUtils.create(Users)
@@ -40,26 +40,26 @@ class DbConfig {
             } else {
                 logger.info { "Using remote PostgreSQL instance." }
                 // JDBC connection string format
-                val dbUrl = "jdbc:postgresql://$rawHost:$PGPORT/$PGDATABASE"
+                val dbUrl = "jdbc:postgresql://$rawHost:$pgPort/$pgDatabase"
 
-                dbConfig = Database.connect(
+                database = Database.connect(
                     url = dbUrl,
                     driver = "org.postgresql.Driver",
-                    user = PGUSER,
-                    password = PGPASSWORD
+                    user = pgUser,
+                    password = pgPassword
                 )
             }
 
             transaction {
                 exec("SELECT 1;") // Forces a real connection to test validity
             }
-            logger.info { "DB Connected Successfully to $PGDATABASE at $rawHost:$PGPORT" }
+            logger.info { "DB Connected Successfully to $pgDatabase at $rawHost:$pgPort" }
 
         } catch (e: PSQLException) {
             logger.error(e) { "Error in DB Connection: ${e.message}" }
-            logger.info { "Env vars used: host=$PGHOST, port=$PGPORT, user=$PGUSER, db=$PGDATABASE" }
+            logger.info { "Env vars used: host=$pgHost, port=$pgPort, user=$pgUser, db=$pgDatabase" }
         }
 
-        return dbConfig
+        return database
     }
 }
