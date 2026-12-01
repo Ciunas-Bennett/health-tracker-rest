@@ -6,6 +6,7 @@ import ie.setu.domain.User
 import ie.setu.domain.repository.UserDAO
 import ie.setu.utils.jsonToObject
 import io.javalin.http.Context
+import io.javalin.http.HttpStatus
 import io.javalin.openapi.HttpMethod
 import io.javalin.openapi.OpenApi
 import io.javalin.openapi.OpenApiContent
@@ -33,10 +34,10 @@ class UserController(private val userDao: UserDAO = UserDAO()) {
     fun getAllUsers(ctx: Context) {
         val users = userDao.getAll()
         if (users.size != 0) {
-            ctx.status(200)
+            ctx.status(HttpStatus.OK)
         }
         else{
-            ctx.status(404)
+            ctx.status(HttpStatus.NOT_FOUND)
         }
         ctx.json(users)
     }
@@ -62,10 +63,10 @@ class UserController(private val userDao: UserDAO = UserDAO()) {
         val user = userDao.findById(ctx.pathParam("user-id").toInt())
         if (user != null) {
             ctx.json(user)
-            ctx.status(200)
+            ctx.status(HttpStatus.OK)
         }
         else {
-            ctx.status(404)
+            ctx.status(HttpStatus.NOT_FOUND)
         }
     }
 
@@ -75,7 +76,9 @@ class UserController(private val userDao: UserDAO = UserDAO()) {
         summary = "Get a user by email",
         operationId = "getUserByEmail",
         tags = ["Users"],
-        pathParams = [OpenApiParam(name = "email", type = String::class, required = true, description = "The user's email")],
+        pathParams = [
+            OpenApiParam(name = "email", type = String::class, required = true, description = "The user's email")
+        ],
         responses = [
             OpenApiResponse(
                 status = "200",
@@ -90,10 +93,10 @@ class UserController(private val userDao: UserDAO = UserDAO()) {
         val user = userDao.findByEmail(email)
         if (user != null) {
             ctx.json(user)
-            ctx.status(200)
+            ctx.status(HttpStatus.OK)
         }
         else{
-            ctx.status(404)
+            ctx.status(HttpStatus.NOT_FOUND)
         }
     }
 
@@ -124,7 +127,7 @@ class UserController(private val userDao: UserDAO = UserDAO()) {
         if (userId != null) {
             user.id = userId
             ctx.json(user)
-            ctx.status(201)
+            ctx.status(HttpStatus.CREATED)
         }
     }
 
@@ -143,9 +146,9 @@ class UserController(private val userDao: UserDAO = UserDAO()) {
     fun deleteUser(ctx: Context) {
         val userId = ctx.pathParam("user-id").toInt()
         if (userDao.delete(userId) != 0)
-            ctx.status(204)
+            ctx.status(HttpStatus.NO_CONTENT)
         else
-            ctx.status(404)
+            ctx.status(HttpStatus.NOT_FOUND)
     }
 
     @OpenApi(
@@ -170,9 +173,9 @@ class UserController(private val userDao: UserDAO = UserDAO()) {
         val mapper = jacksonObjectMapper()
         val userUpdates = mapper.readValue<User>(ctx.body())
         if (userDao.update(userId, userUpdates) != 0)
-            ctx.status(204)
+            ctx.status(HttpStatus.NO_CONTENT)
         else
-            ctx.status(404)
+            ctx.status(HttpStatus.NOT_FOUND)
     }
 
 }

@@ -6,10 +6,10 @@ import ie.setu.domain.db.Activities
 import ie.setu.domain.db.Users
 import ie.setu.helpers.ServerContainer
 import ie.setu.helpers.activities
-import ie.setu.helpers.nonExistingEmail
+import ie.setu.helpers.NON_EXISTING_EMAIL
 import ie.setu.helpers.users
-import ie.setu.helpers.validEmail
-import ie.setu.helpers.validName
+import ie.setu.helpers.VALID_EMAIL
+import ie.setu.helpers.VALID_NAME
 import ie.setu.domain.repository.UserDAO
 import ie.setu.utils.jsonObjectMapper
 import ie.setu.utils.jsonToObject
@@ -18,14 +18,17 @@ import kong.unirest.core.JsonNode
 import org.jetbrains.exposed.sql.Database
 import org.jetbrains.exposed.sql.SchemaUtils
 import org.jetbrains.exposed.sql.transactions.transaction
-import org.junit.jupiter.api.*
+import org.junit.jupiter.api.BeforeAll
+import org.junit.jupiter.api.Nested
+import org.junit.jupiter.api.Test
+import org.junit.jupiter.api.TestInstance
 import org.junit.jupiter.api.Assertions.assertEquals
 import kong.unirest.core.Unirest
 import org.junit.jupiter.api.Assertions.assertNotEquals
 import org.joda.time.DateTime
 
 @TestInstance(TestInstance.Lifecycle.PER_CLASS)
-class HealthTrackerTest {
+class HealthTrackerControllerTest {
 
     private val app = ServerContainer.instance
     private val origin = "http://localhost:" + app.port()
@@ -76,7 +79,7 @@ class HealthTrackerTest {
         @Test
         fun `get user by email when user does not exist returns 404 response`() {
             // Arrange & Act - attempt to retrieve the non-existent user from the database
-            val retrieveResponse = Unirest.get(origin + "/api/users/email/${nonExistingEmail}").asString()
+            val retrieveResponse = Unirest.get(origin + "/api/users/email/${NON_EXISTING_EMAIL}").asString()
             // Assert -  verify return code
             assertEquals(404, retrieveResponse.status)
         }
@@ -84,7 +87,7 @@ class HealthTrackerTest {
         fun `getting a user by id when id exists, returns a 200 response`() {
 
             //Arrange - add the user
-            val addResponse = addUser(validName, validEmail)
+            val addResponse = addUser(VALID_NAME, VALID_EMAIL)
             val addedUser : User = jsonToObject(addResponse.body.toString())
 
             //Assert - retrieve the added user from the database and verify return code
@@ -99,10 +102,10 @@ class HealthTrackerTest {
         fun `getting a user by email when email exists, returns a 200 response`() {
 
             //Arrange - add the user
-            addUser(validName, validEmail)
+            addUser(VALID_NAME, VALID_EMAIL)
 
             //Assert - retrieve the added user from the database and verify return code
-            val retrieveResponse = retrieveUserByEmail(validEmail)
+            val retrieveResponse = retrieveUserByEmail(VALID_EMAIL)
             assertEquals(200, retrieveResponse.status)
 
             //After - restore the db to previous state by deleting the added user
@@ -119,17 +122,17 @@ class HealthTrackerTest {
 
             //Arrange & Act & Assert
             //    add the user and verify return code (using fixture data)
-            val addResponse = addUser(validName, validEmail)
+            val addResponse = addUser(VALID_NAME, VALID_EMAIL)
             assertEquals(201, addResponse.status)
 
             //Assert - retrieve the added user from the database and verify return code
-            val retrieveResponse= retrieveUserByEmail(validEmail)
+            val retrieveResponse= retrieveUserByEmail(VALID_EMAIL)
             assertEquals(200, retrieveResponse.status)
 
             //Assert - verify the contents of the retrieved user
             val retrievedUser : User = jsonToObject(addResponse.body.toString())
-            assertEquals(validEmail, retrievedUser.email)
-            assertEquals(validName, retrievedUser.name)
+            assertEquals(VALID_EMAIL, retrievedUser.email)
+            assertEquals(VALID_NAME, retrievedUser.name)
 
             //After - restore the db to previous state by deleting the added user
             val deleteResponse = deleteUser(retrievedUser.id)
@@ -157,7 +160,7 @@ class HealthTrackerTest {
             //Arrange - add the user that we plan to do an update on
             val updatedName = "Updated Name"
             val updatedEmail = "Updated Email"
-            val addedResponse = addUser(validName, validEmail)
+            val addedResponse = addUser(VALID_NAME, VALID_EMAIL)
             val addedUser : User = jsonToObject(addedResponse.body.toString())
 
             //Act & Assert - update the email and name of the retrieved user and assert 204 is returned
@@ -199,7 +202,7 @@ class HealthTrackerTest {
         fun `deleting a user when it exists, returns a 204 response`() {
 
             //Arrange - add the user that we plan to do a delete on
-            val addedResponse = addUser(validName, validEmail)
+            val addedResponse = addUser(VALID_NAME, VALID_EMAIL)
             val addedUser : User = jsonToObject(addedResponse.body.toString())
 
             //Act & Assert - delete the added user and assert a 204 is returned
@@ -369,10 +372,15 @@ class HealthTrackerTest {
             val updatedDescription = "Updated Description"
             val updatedDuration = 99.0
             val updatedCalories = 999
-            assertEquals(204, updateActivity(
-                addedActivity.id, updatedDescription, updatedDuration,
-                updatedCalories, activities[0].started, addedUser.id
-            ).status)
+            val updatedActivityObj = Activity(
+                id = addedActivity.id,
+                description = updatedDescription,
+                duration = updatedDuration,
+                calories = updatedCalories,
+                started = activities[0].started,
+                userId = addedUser.id
+            )
+            assertEquals(204, updateActivity(addedActivity.id, updatedActivityObj).status)
 
             //Act & Assert - retrieve updated activity and assert details are correct
             val updatedActivity: Activity = jsonToObject(retrieveActivityById(addedActivity.id).body.toString())
@@ -392,9 +400,15 @@ class HealthTrackerTest {
             val addedUser = addTestUser()
 
             //Act & Assert - attempt to update an activity that doesn't exist
-            assertEquals(404, updateActivity(
-                -1, "Updated Description", 99.0, 999, activities[0].started, addedUser.id
-            ).status)
+            val nonExistentActivity = Activity(
+                id = -1,
+                description = "Updated Description",
+                duration = 99.0,
+                calories = 999,
+                started = activities[0].started,
+                userId = addedUser.id
+            )
+            assertEquals(404, updateActivity(-1, nonExistentActivity).status)
 
             //After - restore the db to previous state
             deleteUser(addedUser.id)
@@ -513,10 +527,9 @@ class HealthTrackerTest {
     }
 
     //helper function to update a test activity in the database
-    private fun updateActivity(id: Int, description: String, duration: Double, calories: Int,
-                               started: DateTime, userId: Int): HttpResponse<JsonNode> {
+    private fun updateActivity(id: Int, activity: Activity): HttpResponse<JsonNode> {
         return Unirest.patch(origin + "/api/activities/$id")
-            .body(activityJson(description, duration, calories, started, userId))
+            .body(jsonObjectMapper().writeValueAsString(activity))
             .asJson()
     }
 
@@ -555,7 +568,7 @@ class HealthTrackerTest {
 
     //helper function to add a test user and return it
     private fun addTestUser(): User {
-        return jsonToObject(addUser(validName, validEmail).body.toString())
+        return jsonToObject(addUser(VALID_NAME, VALID_EMAIL).body.toString())
     }
 
 }

@@ -5,6 +5,7 @@ import ie.setu.domain.repository.ActivityDAO
 import ie.setu.domain.repository.UserDAO
 import ie.setu.utils.jsonToObject
 import io.javalin.http.Context
+import io.javalin.http.HttpStatus
 import io.javalin.openapi.HttpMethod
 import io.javalin.openapi.OpenApi
 import io.javalin.openapi.OpenApiContent
@@ -45,10 +46,10 @@ class ActivityController(
     fun getAllActivities(ctx: Context) {
         val activities = activityDAO.getAll()
         if (activities.size != 0) {
-            ctx.status(200)
+            ctx.status(HttpStatus.OK)
         }
         else {
-            ctx.status(404)
+            ctx.status(HttpStatus.NOT_FOUND)
         }
         ctx.json(activities)
     }
@@ -81,14 +82,14 @@ class ActivityController(
             val activities = activityDAO.findByUserId(userId)
             if (activities.isNotEmpty()) {
                 ctx.json(activities)
-                ctx.status(200)
+                ctx.status(HttpStatus.OK)
             }
             else {
-                ctx.status(404)
+                ctx.status(HttpStatus.NOT_FOUND)
             }
         }
         else {
-            ctx.status(404)
+            ctx.status(HttpStatus.NOT_FOUND)
         }
     }
 
@@ -103,7 +104,9 @@ class ActivityController(
         summary = "Get an activity by ID",
         operationId = "getActivitiesByActivityId",
         tags = ["Activities"],
-        pathParams = [OpenApiParam(name = "activity-id", type = Int::class, required = true, description = "The activity ID")],
+        pathParams = [
+            OpenApiParam(name = "activity-id", type = Int::class, required = true, description = "The activity ID")
+        ],
         responses = [
             OpenApiResponse(
                 status = "200",
@@ -117,10 +120,10 @@ class ActivityController(
         val activity = activityDAO.findByActivityId(ctx.pathParam("activity-id").toInt())
         if (activity != null) {
             ctx.json(activity)
-            ctx.status(200)
+            ctx.status(HttpStatus.OK)
         }
         else {
-            ctx.status(404)
+            ctx.status(HttpStatus.NOT_FOUND)
         }
     }
 
@@ -154,7 +157,7 @@ class ActivityController(
         if (activityId != null) {
             activity.id = activityId
             ctx.json(activity)
-            ctx.status(201)
+            ctx.status(HttpStatus.CREATED)
         }
     }
 
@@ -169,7 +172,9 @@ class ActivityController(
         summary = "Delete an activity by ID",
         operationId = "deleteActivityByActivityId",
         tags = ["Activities"],
-        pathParams = [OpenApiParam(name = "activity-id", type = Int::class, required = true, description = "The activity ID")],
+        pathParams = [
+            OpenApiParam(name = "activity-id", type = Int::class, required = true, description = "The activity ID")
+        ],
         responses = [
             OpenApiResponse(status = "204", description = "The activity has been deleted"),
             OpenApiResponse(status = "404", description = "Activity not found")
@@ -177,9 +182,9 @@ class ActivityController(
     )
     fun deleteActivityByActivityId(ctx: Context) {
         if (activityDAO.delete(ctx.pathParam("activity-id").toInt()) != 0)
-            ctx.status(204)
+            ctx.status(HttpStatus.NO_CONTENT)
         else
-            ctx.status(404)
+            ctx.status(HttpStatus.NOT_FOUND)
     }
 
     /**
@@ -201,9 +206,9 @@ class ActivityController(
     )
     fun deleteActivitiesByUserId(ctx: Context) {
         if (activityDAO.deleteByUserId(ctx.pathParam("user-id").toInt()) != 0)
-            ctx.status(204)
+            ctx.status(HttpStatus.NO_CONTENT)
         else
-            ctx.status(404)
+            ctx.status(HttpStatus.NOT_FOUND)
     }
 
     /**
@@ -218,7 +223,9 @@ class ActivityController(
         summary = "Update an activity by ID",
         operationId = "updateActivity",
         tags = ["Activities"],
-        pathParams = [OpenApiParam(name = "activity-id", type = Int::class, required = true, description = "The activity ID")],
+        pathParams = [
+            OpenApiParam(name = "activity-id", type = Int::class, required = true, description = "The activity ID")
+        ],
         requestBody = OpenApiRequestBody(
             content = [OpenApiContent(from = Activity::class)],
             required = true,
@@ -233,8 +240,8 @@ class ActivityController(
     fun updateActivity(ctx: Context) {
         val activity = jsonToObject<Activity>(ctx.body())
         if (activityDAO.update(ctx.pathParam("activity-id").toInt(), activity) != 0)
-            ctx.status(204)
+            ctx.status(HttpStatus.NO_CONTENT)
         else
-            ctx.status(404)
+            ctx.status(HttpStatus.NOT_FOUND)
     }
 }

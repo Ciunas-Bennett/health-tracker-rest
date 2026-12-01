@@ -6,9 +6,9 @@ import ie.setu.domain.repository.ActivityDAO
 import ie.setu.domain.repository.UserDAO
 import org.joda.time.DateTime
 
-val nonExistingEmail = "112233445566778testUser@xxxxx.xx"
-val validName = "Test User 1"
-val validEmail = "testuser1@test.com"
+const val NON_EXISTING_EMAIL = "112233445566778testUser@xxxxx.xx"
+const val VALID_NAME = "Test User 1"
+const val VALID_EMAIL = "testuser1@test.com"
 
 val users = arrayListOf<User>(
     User(name = "Alice Wonderland", email = "alice@wonderland.com", id = 1),
