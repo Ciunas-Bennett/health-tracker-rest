@@ -82,10 +82,6 @@ class ServerConfig {
         config.routes.get("/activities", VueComponent("<activity-overview></activity-overview>"))
         config.routes.get("/activities/{activity-id}", VueComponent("<activity-detail></activity-detail>"))
         config.routes.get("/users/{user-id}", VueComponent("<user-profile></user-profile>"))
-        config.routes.get(
-            "/users/{user-id}/activities",
-            VueComponent("<user-activity-overview></user-activity-overview>")
-        )
 
     }
 }
