@@ -31,3 +31,8 @@ replay_pid*
 
 # Maven build output
 target/
+
+# Assessment material and PoC artifacts (local only, never pushed)
+Do_not_merge/
+badge-preview.html
+curl-commands.txt
