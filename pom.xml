@@ -28,15 +28,6 @@
 
     </properties>
 
-    <!-- Location of the Maven Plugin for Dokka -->
-    <pluginRepositories>
-        <pluginRepository>
-            <id>jcenter</id>
-            <name>JCenter</name>
-            <url>https://jcenter.bintray.com/</url>
-        </pluginRepository>
-    </pluginRepositories>
-
     <dependencies>
         <!-- json dependency for serialising joda date time -->
         <dependency>
