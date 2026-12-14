@@ -2,9 +2,10 @@
 # Docs: https://docs.coderabbit.ai/reference/configuration
 language: en-US
 
-# Keep local assessment material, build output and IDE files out of AI review
-path_filters:
-  - "!Do_not_merge/**"
-  - "!target/**"
-  - "!**/*.pdf"
-  - "!.idea/**"
+reviews:
+  # Keep local assessment material, build output and IDE files out of AI review
+  path_filters:
+    - "!Do_not_merge/**"
+    - "!target/**"
+    - "!**/*.pdf"
+    - "!.idea/**"
