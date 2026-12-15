@@ -97,6 +97,72 @@ class AuthControllerTest {
 
             assertEquals(400, response.status)
         }
+
+        @Test
+        fun `register with malformed JSON returns 400`() {
+            val response = Unirest.post(origin + "/api/auth/register")
+                .body("not json {")
+                .asJson()
+
+            assertEquals(400, response.status)
+        }
+
+        @Test
+        fun `register with a password over 72 bytes returns 400`() {
+            val response = AuthApi.register(origin, VALID_NAME, uniqueEmail(), "x".repeat(73))
+
+            assertEquals(400, response.status)
+        }
+
+        @Test
+        fun `register with a password of exactly 72 bytes returns 201`() {
+            val response = AuthApi.register(origin, VALID_NAME, uniqueEmail(), "x".repeat(72))
+
+            assertEquals(201, response.status)
+        }
+    }
+
+    @Nested
+    inner class Enroll {
+
+        @Test
+        fun `enroll claims a legacy account and lets it log in afterwards`() {
+            // a user created directly in the database (as the lab fixtures were) has no password
+            val email = uniqueEmail()
+            val legacy = UserDAO().save(User(id = 0, name = "Legacy User", email = email))
+
+            val response = Unirest.post(origin + "/api/auth/enroll")
+                .body("{\"email\":\"$email\", \"password\":\"$VALID_PASSWORD\"}")
+                .asJson()
+
+            assertEquals(200, response.status)
+            assertTrue(response.body.`object`.getString("token").isNotBlank())
+            assertEquals(legacy, response.body.`object`.getJSONObject("user").getInt("id"))
+
+            // the account now logs in through the normal flow
+            assertEquals(200, AuthApi.login(origin, email, VALID_PASSWORD).status)
+        }
+
+        @Test
+        fun `enroll for an account that already has a password returns 409`() {
+            val email = uniqueEmail()
+            AuthApi.register(origin, VALID_NAME, email, VALID_PASSWORD)
+
+            val response = Unirest.post(origin + "/api/auth/enroll")
+                .body("{\"email\":\"$email\", \"password\":\"$VALID_PASSWORD\"}")
+                .asJson()
+
+            assertEquals(409, response.status)
+        }
+
+        @Test
+        fun `enroll for an unknown email returns 404`() {
+            val response = Unirest.post(origin + "/api/auth/enroll")
+                .body("{\"email\":\"nobody@nowhere.ie\", \"password\":\"$VALID_PASSWORD\"}")
+                .asJson()
+
+            assertEquals(404, response.status)
+        }
     }
 
     @Nested
@@ -130,6 +196,15 @@ class AuthControllerTest {
             val response = AuthApi.login(origin, "nobody@nowhere.ie", VALID_PASSWORD)
 
             assertEquals(401, response.status)
+        }
+
+        @Test
+        fun `login with malformed JSON returns 400`() {
+            val response = Unirest.post(origin + "/api/auth/login")
+                .body("not json {")
+                .asJson()
+
+            assertEquals(400, response.status)
         }
 
         @Test

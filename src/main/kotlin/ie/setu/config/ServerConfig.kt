@@ -156,6 +156,7 @@ class ServerConfig(private val jwtSecret: String = jwtSecretFromEnv()) {
     private fun registerRoutes(config: JavalinConfig) {
         // authentication endpoints (public)
         config.routes.post("/api/auth/register", authController::register)
+        config.routes.post("/api/auth/enroll", authController::enroll)
         config.routes.post("/api/auth/login", authController::login)
         config.routes.post("/api/auth/logout", authController::logout)
 

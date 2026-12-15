@@ -140,6 +140,17 @@ class HealthTrackerControllerTest {
 
             assertEquals(403, updateUser(other.user.id, "X", "x@x.ie", testUser.token).status)
         }
+
+        @Test
+        fun `updating your email to one already in use returns a 409 response`() {
+            val testUser = registerTestUser()
+            val other = registerTestUser(name = "Other User")
+
+            // try to take the other user's email - the unique index rejects it
+            assertEquals(409, updateUser(testUser.user.id, "X", other.user.email, testUser.token).status)
+            // and the own email still works afterwards
+            assertEquals(204, updateUser(testUser.user.id, "New Name", testUser.user.email, testUser.token).status)
+        }
     }
 
     @Nested

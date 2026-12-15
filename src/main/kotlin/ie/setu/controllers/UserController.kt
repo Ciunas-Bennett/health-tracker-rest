@@ -5,6 +5,7 @@ import com.fasterxml.jackson.module.kotlin.readValue
 import ie.setu.auth.currentUser
 import ie.setu.domain.User
 import ie.setu.domain.repository.UserDAO
+import io.github.oshai.kotlinlogging.KotlinLogging
 import io.javalin.http.Context
 import io.javalin.http.HttpStatus
 import io.javalin.openapi.HttpMethod
@@ -13,6 +14,9 @@ import io.javalin.openapi.OpenApiContent
 import io.javalin.openapi.OpenApiParam
 import io.javalin.openapi.OpenApiRequestBody
 import io.javalin.openapi.OpenApiResponse
+import org.jetbrains.exposed.exceptions.ExposedSQLException
+
+private val logger = KotlinLogging.logger {}
 
 /**
  * Handles the HTTP requests for the user endpoints.
@@ -107,14 +111,10 @@ class UserController(private val userDao: UserDAO = UserDAO()) {
             )
             return
         }
-        val found = userDao.findByEmail(email)
-        if (found != null) {
-            ctx.json(found)
-            ctx.status(HttpStatus.OK)
-        }
-        else{
-            ctx.status(HttpStatus.NOT_FOUND)
-        }
+        // return the authenticated account itself - never a row looked up by
+        // (mutable, possibly duplicated) email
+        ctx.json(user)
+        ctx.status(HttpStatus.OK)
     }
 
     @OpenApi(
@@ -174,10 +174,21 @@ class UserController(private val userDao: UserDAO = UserDAO()) {
         }
         val mapper = jacksonObjectMapper()
         val userUpdates = mapper.readValue<User>(ctx.body())
-        if (userDao.update(userId, userUpdates) != 0)
-            ctx.status(HttpStatus.NO_CONTENT)
-        else
-            ctx.status(HttpStatus.NOT_FOUND)
+        // the unique email index is the race-proof backstop to any check-then-write
+        val rowsUpdated: Int? = try {
+            userDao.update(userId, userUpdates)
+        } catch (e: ExposedSQLException) {
+            logger.debug(e) { "The email uniqueness constraint rejected an update" }
+            null
+        }
+        when (rowsUpdated) {
+            null ->
+                ctx.status(HttpStatus.CONFLICT).json(
+                    mapOf("message" to "That email is already in use")
+                )
+            0 -> ctx.status(HttpStatus.NOT_FOUND)
+            else -> ctx.status(HttpStatus.NO_CONTENT)
+        }
     }
 
 }
