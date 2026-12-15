@@ -10,8 +10,6 @@ import io.javalin.json.JavalinJackson
 import io.javalin.openapi.plugin.OpenApiPlugin
 import io.javalin.openapi.plugin.redoc.ReDocPlugin
 import io.javalin.openapi.plugin.swagger.SwaggerPlugin
-import io.javalin.plugin.bundled.JavalinVuePlugin
-import io.javalin.vue.VueComponent
 
 private const val DEFAULT_PORT = 8080
 private const val DEFAULT_WEB_ORIGIN = "http://localhost:5173"
@@ -52,11 +50,7 @@ class ServerConfig {
             enableCorsForWebOrigins(config)
             registerRoutes(config)
 
-            config.registerPlugin(
-                JavalinVuePlugin { vue ->
-                    vue.vueInstanceNameInJs = "app"
-                }
-            )
+            // Serves the Swagger UI and ReDoc webjars used by the API documentation routes
             config.staticFiles.add("/META-INF/resources")
 
         }.start(port)
@@ -101,11 +95,20 @@ class ServerConfig {
         config.routes.get("/api/activities/{activity-id}", activityController::getActivitiesByActivityId)
         config.routes.delete("/api/activities/{activity-id}", activityController::deleteActivityByActivityId)
         config.routes.patch("/api/activities/{activity-id}", activityController::updateActivity)
-        config.routes.get("/", VueComponent("<home-page></home-page>"))
-        config.routes.get("/users", VueComponent("<user-overview></user-overview>"))
-        config.routes.get("/activities", VueComponent("<activity-overview></activity-overview>"))
-        config.routes.get("/activities/{activity-id}", VueComponent("<activity-detail></activity-detail>"))
-        config.routes.get("/users/{user-id}", VueComponent("<user-profile></user-profile>"))
 
+        // Service info landing replacing the removed Vue home page
+        config.routes.get("/") { ctx ->
+            ctx.json(
+                mapOf(
+                    "service" to "Health Tracker API",
+                    "version" to "1.0.0",
+                    "documentation" to mapOf(
+                        "swagger" to "/swagger",
+                        "redoc" to "/redoc",
+                        "openapi" to "/openapi"
+                    )
+                )
+            )
+        }
     }
 }

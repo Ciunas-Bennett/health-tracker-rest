@@ -185,17 +185,6 @@
             <artifactId>javalin-redoc-plugin</artifactId>
             <version>${javalin-openapi.version}</version>
         </dependency>
-        <!-- adding Vue -->
-        <dependency>
-            <groupId>org.webjars.npm</groupId>
-            <artifactId>vue</artifactId>
-            <version>3.5.43</version>
-        </dependency>
-        <dependency>
-            <groupId>org.webjars.npm</groupId>
-            <artifactId>axios</artifactId>
-            <version>1.20.0</version>
-        </dependency>
     </dependencies>
 
     <build>
