@@ -52,19 +52,9 @@ class AuthController(
     fun register(ctx: Context) {
         val request = jsonToObject<RegisterRequest>(ctx.body())
 
-        if (request.name.isBlank() || !request.email.contains('@') ||
-            request.password.length < MIN_PASSWORD_LENGTH
-        ) {
-            ctx.status(HttpStatus.BAD_REQUEST).json(
-                mapOf("message" to "A name, a valid email and a password of at least $MIN_PASSWORD_LENGTH characters are required")
-            )
-            return
-        }
-
-        if (userDao.findByEmail(request.email) != null) {
-            ctx.status(HttpStatus.CONFLICT).json(
-                mapOf("message" to "A user with that email already exists")
-            )
+        val rejection = registrationRejection(request)
+        if (rejection != null) {
+            ctx.status(rejection.first).json(mapOf("message" to rejection.second))
             return
         }
 
@@ -83,6 +73,21 @@ class AuthController(
         }
         user.id = userId
         ctx.status(HttpStatus.CREATED).json(user)
+    }
+
+    /**
+     * Validates a registration request.
+     * @return the rejection status and message, or null when the request is acceptable.
+     */
+    private fun registrationRejection(request: RegisterRequest): Pair<HttpStatus, String>? = when {
+        request.name.isBlank() || !request.email.contains('@') ||
+            request.password.length < MIN_PASSWORD_LENGTH ->
+            HttpStatus.BAD_REQUEST to
+                "A name, a valid email and a password of at least " +
+                "$MIN_PASSWORD_LENGTH characters are required"
+        userDao.findByEmail(request.email) != null ->
+            HttpStatus.CONFLICT to "A user with that email already exists"
+        else -> null
     }
 
     @OpenApi(

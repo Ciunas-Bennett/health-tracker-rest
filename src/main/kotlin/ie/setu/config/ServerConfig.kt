@@ -5,6 +5,7 @@ import ie.setu.auth.JwtService
 import ie.setu.controllers.ActivityController
 import ie.setu.controllers.AuthController
 import ie.setu.controllers.UserController
+import ie.setu.domain.User
 import ie.setu.domain.repository.UserDAO
 import ie.setu.utils.jsonObjectMapper
 import io.github.oshai.kotlinlogging.KotlinLogging
@@ -110,15 +111,24 @@ class ServerConfig(private val jwtSecret: String = jwtSecretFromEnv()) {
             if (token.isNullOrBlank()) {
                 throw UnauthorizedResponse("Authentication required")
             }
-            val claims = try {
-                jwtService.verifyToken(token)
-            } catch (e: JwtException) {
-                throw UnauthorizedResponse("Invalid or expired token")
-            }
-            val user = userDAO.findById(claims.subject.toInt())
-                ?: throw UnauthorizedResponse("Unknown user")
-            ctx.attribute("currentUser", user)
+            ctx.attribute("currentUser", authenticate(token))
         }
+    }
+
+    /**
+     * Verifies the bearer token and returns the user it belongs to.
+     * @throws UnauthorizedResponse when the token is invalid, expired, or its
+     *         user no longer exists.
+     */
+    private fun authenticate(token: String): User {
+        val claims = try {
+            jwtService.verifyToken(token)
+        } catch (e: JwtException) {
+            logger.debug(e) { "Rejected an invalid or expired token" }
+            throw UnauthorizedResponse("Invalid or expired token")
+        }
+        return userDAO.findById(claims.subject.toInt())
+            ?: throw UnauthorizedResponse("Unknown user")
     }
 
     private fun enableCorsForWebOrigins(config: JavalinConfig) {
@@ -156,14 +166,26 @@ class ServerConfig(private val jwtSecret: String = jwtSecretFromEnv()) {
         // user creation moved to POST /api/auth/register (password required)
         config.routes.delete("/api/users/{user-id}", userController::deleteUser, ApiRole.USER)
         config.routes.patch("/api/users/{user-id}", userController::updateUser, ApiRole.USER)
-        config.routes.get("/api/users/{user-id}/activities", activityController::getActivitiesByUserId, ApiRole.USER)
-        config.routes.delete("/api/users/{user-id}/activities", activityController::deleteActivitiesByUserId, ApiRole.USER)
+        config.routes.get(
+            "/api/users/{user-id}/activities",
+            activityController::getActivitiesByUserId,
+            ApiRole.USER
+        )
+        config.routes.delete(
+            "/api/users/{user-id}/activities",
+            activityController::deleteActivitiesByUserId,
+            ApiRole.USER
+        )
 
         //ACTIVITIES - API CRUD (authenticated; owner-scoped in the controller)
         config.routes.get("/api/activities", activityController::getAllActivities, ApiRole.USER)
         config.routes.post("/api/activities", activityController::addActivity, ApiRole.USER)
         config.routes.get("/api/activities/{activity-id}", activityController::getActivitiesByActivityId, ApiRole.USER)
-        config.routes.delete("/api/activities/{activity-id}", activityController::deleteActivityByActivityId, ApiRole.USER)
+        config.routes.delete(
+            "/api/activities/{activity-id}",
+            activityController::deleteActivityByActivityId,
+            ApiRole.USER
+        )
         config.routes.patch("/api/activities/{activity-id}", activityController::updateActivity, ApiRole.USER)
 
         // Service info landing replacing the removed Vue home page

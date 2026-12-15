@@ -27,7 +27,6 @@ import org.junit.jupiter.api.Nested
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.TestInstance
 import kong.unirest.core.Unirest
-import org.joda.time.DateTime
 import java.util.concurrent.atomic.AtomicInteger
 
 @TestInstance(TestInstance.Lifecycle.PER_CLASS)
@@ -174,10 +173,7 @@ class HealthTrackerControllerTest {
         fun `add an activity returns 201 and assigns it to the authenticated user`() {
             val testUser = registerTestUser()
 
-            val addResponse = addActivity(
-                activities[0].description, activities[0].duration,
-                activities[0].calories, activities[0].started, testUser.token
-            )
+            val addResponse = addActivityForUser(activities[0], testUser.user.id, testUser.token)
             assertEquals(201, addResponse.status)
 
             val addedActivity: Activity = jsonToObject(addResponse.body.toString())
@@ -193,11 +189,7 @@ class HealthTrackerControllerTest {
         fun `an activity payload naming another user is still assigned to the authenticated user`() {
             val testUser = registerTestUser()
 
-            val addResponse = addActivityForUser(
-                activities[0].description, activities[0].duration,
-                activities[0].calories, activities[0].started,
-                userId = testUser.user.id + 1000, token = testUser.token
-            )
+            val addResponse = addActivityForUser(activities[0], testUser.user.id + 1000, testUser.token)
             assertEquals(201, addResponse.status)
 
             val addedActivity: Activity = jsonToObject(addResponse.body.toString())
@@ -466,26 +458,17 @@ class HealthTrackerControllerTest {
     // Activity helper functions (all authenticated)
     //--------------------------------------------------------------
 
-    private fun addActivity(description: String, duration: Double, calories: Int,
-                            started: DateTime, token: String): HttpResponse<JsonNode> =
-        addActivityForUser(description, duration, calories, started, userId = 0, token = token)
-
-    /** POSTs an activity explicitly naming [userId] in the payload (to test ownership forcing). */
-    private fun addActivityForUser(description: String, duration: Double, calories: Int,
-                                   started: DateTime, userId: Int, token: String): HttpResponse<JsonNode> =
+    /** POSTs the fixture [activity] (with its user id overridden to [userId]) as the given user. */
+    private fun addActivityForUser(activity: Activity, userId: Int, token: String): HttpResponse<JsonNode> =
         Unirest.post(origin + "/api/activities")
             .header("Authorization", "Bearer $token")
-            .body(activityJson(description, duration, calories, started, userId))
+            .body(activityJson(activity.copy(userId = userId)))
             .asJson()
 
     /** Adds an activity owned by the [testUser] and returns it parsed. */
     private fun addActivityForSelf(testUser: TestUser): Activity =
         jsonToObject(
-            addActivityForUser(
-                activities[0].description, activities[0].duration,
-                activities[0].calories, activities[0].started,
-                userId = testUser.user.id, token = testUser.token
-            ).body.toString()
+            addActivityForUser(activities[0], testUser.user.id, testUser.token).body.toString()
         )
 
     private fun updateActivity(id: Int, activity: Activity, token: String): HttpResponse<JsonNode> =
@@ -519,10 +502,6 @@ class HealthTrackerControllerTest {
             .header("Authorization", "Bearer $token")
             .asString()
 
-    private fun activityJson(description: String, duration: Double, calories: Int,
-                             started: DateTime, userId: Int): String {
-        return jsonObjectMapper().writeValueAsString(
-            Activity(0, description, duration, calories, started, userId)
-        )
-    }
+    private fun activityJson(activity: Activity): String =
+        jsonObjectMapper().writeValueAsString(activity.copy(id = 0))
 }
