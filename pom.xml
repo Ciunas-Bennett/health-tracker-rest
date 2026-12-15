@@ -25,6 +25,8 @@
         <unirest-object-mappers-gson.version>4.2.9</unirest-object-mappers-gson.version>
         <javalin-openapi.version>7.2.4</javalin-openapi.version>
         <dokka.version>2.3.0</dokka.version>
+        <spring-security-crypto.version>7.2.0</spring-security-crypto.version>
+        <jjwt.version>0.13.0</jjwt.version>
 
     </properties>
 
@@ -124,6 +126,30 @@
             <groupId>org.postgresql</groupId>
             <artifactId>postgresql</artifactId>
             <version>${postresql-version}</version>
+        </dependency>
+        <!-- bcrypt password hashing for authentication -->
+        <dependency>
+            <groupId>org.springframework.security</groupId>
+            <artifactId>spring-security-crypto</artifactId>
+            <version>${spring-security-crypto.version}</version>
+        </dependency>
+        <!-- JWT issuing and verification -->
+        <dependency>
+            <groupId>io.jsonwebtoken</groupId>
+            <artifactId>jjwt-api</artifactId>
+            <version>${jjwt.version}</version>
+        </dependency>
+        <dependency>
+            <groupId>io.jsonwebtoken</groupId>
+            <artifactId>jjwt-impl</artifactId>
+            <version>${jjwt.version}</version>
+            <scope>runtime</scope>
+        </dependency>
+        <dependency>
+            <groupId>io.jsonwebtoken</groupId>
+            <artifactId>jjwt-jackson</artifactId>
+            <version>${jjwt.version}</version>
+            <scope>runtime</scope>
         </dependency>
         <!-- kotlin logging -->
         <dependency>
