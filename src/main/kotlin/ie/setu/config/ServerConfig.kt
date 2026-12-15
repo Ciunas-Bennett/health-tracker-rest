@@ -14,6 +14,7 @@ import io.javalin.plugin.bundled.JavalinVuePlugin
 import io.javalin.vue.VueComponent
 
 private const val DEFAULT_PORT = 8080
+private const val DEFAULT_WEB_ORIGIN = "http://localhost:5173"
 
 class ServerConfig {
     private fun getRemoteAssignedPort(): Int {
@@ -48,6 +49,7 @@ class ServerConfig {
             config.routes.error(HttpStatus.NOT_FOUND) { ctx ->
                 ctx.json("404 - Not Found")
             }
+            enableCorsForWebOrigins(config)
             registerRoutes(config)
 
             config.registerPlugin(
@@ -59,6 +61,28 @@ class ServerConfig {
 
         }.start(port)
         return app
+    }
+
+    private fun enableCorsForWebOrigins(config: JavalinConfig) {
+        config.bundledPlugins.enableCors { cors ->
+            cors.addRule { rule ->
+                webOrigins().forEach { origin ->
+                    rule.defaultScheme = origin.substringBefore("://")
+                    rule.allowHost(origin.substringAfter("://"))
+                }
+            }
+        }
+    }
+
+    // Comma-separated list of allowed origins, e.g. "https://ciunas-bennett.github.io,http://localhost:5173".
+    // Defaults to the Vite dev server origin when unset.
+    private fun webOrigins(): List<String> {
+        val webOrigin = System.getenv("WEB_ORIGIN")
+            ?: return listOf(DEFAULT_WEB_ORIGIN)
+        return webOrigin.split(",")
+            .map(String::trim)
+            .filter(String::isNotEmpty)
+            .ifEmpty { listOf(DEFAULT_WEB_ORIGIN) }
     }
 
     private fun registerRoutes(config: JavalinConfig) {
