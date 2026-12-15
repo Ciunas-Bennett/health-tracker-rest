@@ -5,6 +5,7 @@ import com.fasterxml.jackson.module.kotlin.readValue
 import ie.setu.auth.currentUser
 import ie.setu.domain.User
 import ie.setu.domain.repository.UserDAO
+import ie.setu.utils.isIntegrityConstraintViolation
 import io.github.oshai.kotlinlogging.KotlinLogging
 import io.javalin.http.Context
 import io.javalin.http.HttpStatus
@@ -178,6 +179,10 @@ class UserController(private val userDao: UserDAO = UserDAO()) {
         val rowsUpdated: Int? = try {
             userDao.update(userId, userUpdates)
         } catch (e: ExposedSQLException) {
+            if (!e.isIntegrityConstraintViolation()) {
+                // a genuine database failure is not an email conflict
+                throw e
+            }
             logger.debug(e) { "The email uniqueness constraint rejected an update" }
             null
         }

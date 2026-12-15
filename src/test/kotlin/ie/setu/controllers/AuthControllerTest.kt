@@ -108,6 +108,15 @@ class AuthControllerTest {
         }
 
         @Test
+        fun `register with a JSON null body returns 400`() {
+            val response = Unirest.post(origin + "/api/auth/register")
+                .body("null")
+                .asJson()
+
+            assertEquals(400, response.status)
+        }
+
+        @Test
         fun `register with a password over 72 bytes returns 400`() {
             val response = AuthApi.register(origin, VALID_NAME, uniqueEmail(), "x".repeat(73))
 
@@ -202,6 +211,15 @@ class AuthControllerTest {
         fun `login with malformed JSON returns 400`() {
             val response = Unirest.post(origin + "/api/auth/login")
                 .body("not json {")
+                .asJson()
+
+            assertEquals(400, response.status)
+        }
+
+        @Test
+        fun `login with a JSON null body returns 400`() {
+            val response = Unirest.post(origin + "/api/auth/login")
+                .body("null")
                 .asJson()
 
             assertEquals(400, response.status)

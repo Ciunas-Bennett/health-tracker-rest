@@ -117,6 +117,12 @@ Browser E2E tests run against the web frontend and return in a later phase.
 
 Runs as `health-tracker-rest` in the `agile-26-ciunas-bennett` OpenShift project, built with Source-to-Image from the GitHub Actions build artifact. The web frontend deploys separately — see the [health-tracker-web](https://github.com/Ciunas-Bennett/health-tracker-web) repository.
 
+The deployment uses the **Recreate** strategy: previous pods terminate before the new
+revision serves traffic, so an authenticated revision and an unauthenticated one are
+never simultaneously reachable on the public route. Consequently, a rollback to a
+pre-authentication revision must not serve traffic against the production database —
+treat such exposure as a data incident.
+
 ## License
 
 See [LICENSE](LICENSE).

@@ -4,6 +4,7 @@ import ie.setu.domain.User
 import ie.setu.domain.db.Users
 import ie.setu.utils.mapToUser
 import org.jetbrains.exposed.sql.SqlExpressionBuilder.eq
+import org.jetbrains.exposed.sql.and
 import org.jetbrains.exposed.sql.deleteWhere
 import org.jetbrains.exposed.sql.insert
 import org.jetbrains.exposed.sql.selectAll
@@ -70,12 +71,17 @@ class UserDAO {
         }
     }
 
-    /** Sets the password hash of an account that predates authentication. */
-    fun updatePasswordHash(id: Int, passwordHash: String): Int {
+    /**
+     * Atomically claims the password slot of a pre-authentication account:
+     * the update succeeds only while the slot is still unset, so exactly one
+     * concurrent caller wins.
+     * @return true when this call claimed the slot.
+     */
+    fun claimPasswordHash(id: Int, passwordHash: String): Boolean {
         return transaction {
-            Users.update({ Users.id eq id }) {
+            Users.update({ (Users.id eq id) and Users.passwordHash.isNull() }) {
                 it[Users.passwordHash] = passwordHash
             }
-        }
+        } == 1
     }
 }

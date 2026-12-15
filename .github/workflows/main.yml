@@ -119,6 +119,14 @@ jobs:
           --from-literal=JWT_SECRET="$JWT_SECRET" \
           --dry-run=client -o yaml | oc apply -f -
         oc set env deployment/health-tracker-rest --from=secret/health-tracker-jwt
+    - name: Use recreate deployment strategy
+      run: |
+        # no rolling coexistence of revisions on the public route: the
+        # previous pods terminate before the new revision serves traffic,
+        # so an authenticated and an unauthenticated build are never both
+        # reachable at once
+        oc patch deployment health-tracker-rest \
+          -p '{"spec":{"strategy":{"type":"Recreate"}}}'
     - name: Build and deploy the app to OpenShift
       run: |
         # OpenShift setup uses Source-to-Image (S2I)
