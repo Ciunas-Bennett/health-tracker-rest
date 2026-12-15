@@ -41,6 +41,7 @@ class UserDAO {
             Users.insert {
                 it[name] = user.name
                 it[email] = user.email
+                it[passwordHash] = user.passwordHash
             } get Users.id
         }
     }

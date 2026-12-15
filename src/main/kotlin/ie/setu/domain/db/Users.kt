@@ -12,6 +12,8 @@ object Users : Table("users") {
     val id = integer("id").autoIncrement()
     val name = varchar("name", NAME_LENGTH)
     val email = varchar("email", EMAIL_LENGTH)
+    // nullable: rows created before authentication have no password
+    val passwordHash = varchar("password_hash", 255).nullable()
 
     override val primaryKey = PrimaryKey(id, name = "PK_Users_ID")
 }
