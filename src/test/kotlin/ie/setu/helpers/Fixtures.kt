@@ -9,6 +9,9 @@ import org.joda.time.DateTime
 const val NON_EXISTING_EMAIL = "112233445566778testUser@xxxxx.xx"
 const val VALID_NAME = "Test User 1"
 const val VALID_EMAIL = "testuser1@test.com"
+const val VALID_PASSWORD = "testPass123"
+/** Pinned JWT secret so tests can craft tokens against the test server. */
+const val TEST_JWT_SECRET = "test-jwt-secret-0123456789abcdef0123456789abcdef"
 
 val users = arrayListOf<User>(
     User(name = "Alice Wonderland", email = "alice@wonderland.com", id = 1),

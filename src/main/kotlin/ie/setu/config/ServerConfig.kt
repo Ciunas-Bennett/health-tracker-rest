@@ -1,5 +1,6 @@
 package ie.setu.config
 
+import ie.setu.auth.ApiRole
 import ie.setu.auth.JwtService
 import ie.setu.controllers.ActivityController
 import ie.setu.controllers.AuthController
@@ -9,11 +10,14 @@ import ie.setu.utils.jsonObjectMapper
 import io.github.oshai.kotlinlogging.KotlinLogging
 import io.javalin.Javalin
 import io.javalin.config.JavalinConfig
+import io.javalin.http.HttpResponseException
 import io.javalin.http.HttpStatus
+import io.javalin.http.UnauthorizedResponse
 import io.javalin.json.JavalinJackson
 import io.javalin.openapi.plugin.OpenApiPlugin
 import io.javalin.openapi.plugin.redoc.ReDocPlugin
 import io.javalin.openapi.plugin.swagger.SwaggerPlugin
+import io.jsonwebtoken.JwtException
 import java.util.UUID
 
 private const val DEFAULT_PORT = 8080
@@ -69,6 +73,12 @@ class ServerConfig(private val jwtSecret: String = jwtSecretFromEnv()) {
             config.jsonMapper(
                 JavalinJackson(jsonObjectMapper())
             )
+            // render 401/403/... responses as JSON carrying status and message
+            config.routes.exception(HttpResponseException::class.java) { e, ctx ->
+                ctx.status(e.status).json(
+                    mapOf("status" to e.status, "message" to (e.message ?: "HTTP error"))
+                )
+            }
             config.routes.exception(Exception::class.java) { e, _ ->
                 e.printStackTrace()
             }
@@ -76,6 +86,7 @@ class ServerConfig(private val jwtSecret: String = jwtSecretFromEnv()) {
                 ctx.json("404 - Not Found")
             }
             enableCorsForWebOrigins(config)
+            requireAuthenticationForRoleRoutes(config)
             registerRoutes(config)
 
             // Serves the Swagger UI and ReDoc webjars used by the API documentation routes
@@ -83,6 +94,31 @@ class ServerConfig(private val jwtSecret: String = jwtSecretFromEnv()) {
 
         }.start(port)
         return app
+    }
+
+    /**
+     * Guards every route that declares a role: the request must carry a valid
+     * Bearer token. The authenticated user is attached to the context as
+     * "currentUser" for the owner-scoping in the controllers.
+     */
+    private fun requireAuthenticationForRoleRoutes(config: JavalinConfig) {
+        config.routes.beforeMatched { ctx ->
+            if (ctx.routeRoles().isEmpty()) {
+                return@beforeMatched
+            }
+            val token = ctx.header("Authorization")?.removePrefix("Bearer ")
+            if (token.isNullOrBlank()) {
+                throw UnauthorizedResponse("Authentication required")
+            }
+            val claims = try {
+                jwtService.verifyToken(token)
+            } catch (e: JwtException) {
+                throw UnauthorizedResponse("Invalid or expired token")
+            }
+            val user = userDAO.findById(claims.subject.toInt())
+                ?: throw UnauthorizedResponse("Unknown user")
+            ctx.attribute("currentUser", user)
+        }
     }
 
     private fun enableCorsForWebOrigins(config: JavalinConfig) {
@@ -113,20 +149,22 @@ class ServerConfig(private val jwtSecret: String = jwtSecretFromEnv()) {
         config.routes.post("/api/auth/login", authController::login)
         config.routes.post("/api/auth/logout", authController::logout)
 
-        //USERS - API CRUD
-        config.routes.get("/api/users", userController::getAllUsers)
-        config.routes.get("/api/users/{user-id}", userController::getUserByUserId)
-        config.routes.get("/api/users/email/{email}", userController::getUserByEmail)
-        config.routes.post("/api/users", userController::addUser)
-        config.routes.delete("/api/users/{user-id}", userController::deleteUser)
-        config.routes.patch("/api/users/{user-id}", userController::updateUser)
-        config.routes.get("/api/users/{user-id}/activities", activityController::getActivitiesByUserId)
-        config.routes.delete("/api/users/{user-id}/activities", activityController::deleteActivitiesByUserId)
-        config.routes.get("/api/activities", activityController::getAllActivities)
-        config.routes.post("/api/activities", activityController::addActivity)
-        config.routes.get("/api/activities/{activity-id}", activityController::getActivitiesByActivityId)
-        config.routes.delete("/api/activities/{activity-id}", activityController::deleteActivityByActivityId)
-        config.routes.patch("/api/activities/{activity-id}", activityController::updateActivity)
+        //USERS - API CRUD (authenticated; owner-scoped in the controller)
+        config.routes.get("/api/users", userController::getAllUsers, ApiRole.USER)
+        config.routes.get("/api/users/{user-id}", userController::getUserByUserId, ApiRole.USER)
+        config.routes.get("/api/users/email/{email}", userController::getUserByEmail, ApiRole.USER)
+        // user creation moved to POST /api/auth/register (password required)
+        config.routes.delete("/api/users/{user-id}", userController::deleteUser, ApiRole.USER)
+        config.routes.patch("/api/users/{user-id}", userController::updateUser, ApiRole.USER)
+        config.routes.get("/api/users/{user-id}/activities", activityController::getActivitiesByUserId, ApiRole.USER)
+        config.routes.delete("/api/users/{user-id}/activities", activityController::deleteActivitiesByUserId, ApiRole.USER)
+
+        //ACTIVITIES - API CRUD (authenticated; owner-scoped in the controller)
+        config.routes.get("/api/activities", activityController::getAllActivities, ApiRole.USER)
+        config.routes.post("/api/activities", activityController::addActivity, ApiRole.USER)
+        config.routes.get("/api/activities/{activity-id}", activityController::getActivitiesByActivityId, ApiRole.USER)
+        config.routes.delete("/api/activities/{activity-id}", activityController::deleteActivityByActivityId, ApiRole.USER)
+        config.routes.patch("/api/activities/{activity-id}", activityController::updateActivity, ApiRole.USER)
 
         // Service info landing replacing the removed Vue home page
         config.routes.get("/") { ctx ->

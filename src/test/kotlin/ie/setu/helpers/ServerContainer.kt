@@ -8,6 +8,9 @@ object ServerContainer {
         startServerContainer()
     }
 
-    private fun startServerContainer() = ServerConfig().startJavalinService()
+    private fun startServerContainer() =
+        // pinned JWT secret so tests can craft tokens (e.g. expired ones)
+        // against the running test server
+        ServerConfig(jwtSecret = TEST_JWT_SECRET).startJavalinService()
 
 }

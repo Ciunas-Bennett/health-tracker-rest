@@ -1,5 +1,6 @@
 package ie.setu.controllers
 
+import ie.setu.auth.currentUser
 import ie.setu.domain.Activity
 import ie.setu.domain.repository.ActivityDAO
 import ie.setu.domain.repository.UserDAO
@@ -16,36 +17,38 @@ import io.javalin.openapi.OpenApiResponse
 /**
  * Handles the HTTP requests for the activity endpoints.
  *
- * Each function reads its input from the Javalin [Context] and sets the
- * HTTP status code and (where applicable) the JSON body of the response.
+ * All endpoints are owner-scoped: the authenticated user only sees,
+ * creates, updates and deletes their own activities. Newly added
+ * activities are always assigned to the authenticated user.
  */
 class ActivityController(
     private val activityDAO: ActivityDAO = ActivityDAO(),
     private val userDAO: UserDAO = UserDAO()
 ) {
     /**
-     * Returns all activities, regardless of user.
+     * Returns the authenticated user's activities.
      *
-     * Responds with 200 if any activities exist, otherwise 404.
+     * Responds with 200 if the user has activities, otherwise 404.
      */
     @OpenApi(
         path = "/api/activities",
         methods = [HttpMethod.GET],
-        summary = "Get all activities",
+        summary = "Get the authenticated user's activities",
         operationId = "getAllActivities",
         tags = ["Activities"],
         responses = [
             OpenApiResponse(
                 status = "200",
                 content = [OpenApiContent(from = Array<Activity>::class)],
-                description = "A list of all activities in the app"
+                description = "A list of the authenticated user's activities"
             ),
-            OpenApiResponse(status = "404", description = "There are no activities in the app")
+            OpenApiResponse(status = "404", description = "The user has no activities")
         ]
     )
     fun getAllActivities(ctx: Context) {
-        val activities = activityDAO.getAll()
-        if (activities.size != 0) {
+        // owner-scoped: only the authenticated user's activities are returned
+        val activities = activityDAO.findByUserId(ctx.currentUser.id)
+        if (activities.isNotEmpty()) {
             ctx.status(HttpStatus.OK)
         }
         else {
@@ -55,15 +58,16 @@ class ActivityController(
     }
 
     /**
-     * Returns all activities for the user identified by the `user-id` path parameter.
+     * Returns the activities of the user identified by the `user-id` path
+     * parameter - which must be the authenticated user.
      *
-     * Responds with 200 if the user has activities, otherwise 404
-     * (the user does not exist or has no activities).
+     * Responds with 403 for any other user id, 200 if the user has
+     * activities, otherwise 404.
      */
     @OpenApi(
         path = "/api/users/{user-id}/activities",
         methods = [HttpMethod.GET],
-        summary = "Get all activities for a user",
+        summary = "Get all activities for a user (own activities only)",
         operationId = "getActivitiesByUserId",
         tags = ["Activities"],
         pathParams = [OpenApiParam(name = "user-id", type = Int::class, required = true, description = "The user ID")],
@@ -73,20 +77,23 @@ class ActivityController(
                 content = [OpenApiContent(from = Array<Activity>::class)],
                 description = "A list of activities for the specified user"
             ),
-            OpenApiResponse(status = "404", description = "User not found, or the user has no activities")
+            OpenApiResponse(status = "403", description = "The user id is not the authenticated user's own"),
+            OpenApiResponse(status = "404", description = "The user has no activities")
         ]
     )
     fun getActivitiesByUserId(ctx: Context) {
+        val user = ctx.currentUser
         val userId = ctx.pathParam("user-id").toInt()
-        if (userDAO.findById(userId) != null) {
-            val activities = activityDAO.findByUserId(userId)
-            if (activities.isNotEmpty()) {
-                ctx.json(activities)
-                ctx.status(HttpStatus.OK)
-            }
-            else {
-                ctx.status(HttpStatus.NOT_FOUND)
-            }
+        if (userId != user.id) {
+            ctx.status(HttpStatus.FORBIDDEN).json(
+                mapOf("message" to "You can only access your own activities")
+            )
+            return
+        }
+        val activities = activityDAO.findByUserId(userId)
+        if (activities.isNotEmpty()) {
+            ctx.json(activities)
+            ctx.status(HttpStatus.OK)
         }
         else {
             ctx.status(HttpStatus.NOT_FOUND)
@@ -94,14 +101,16 @@ class ActivityController(
     }
 
     /**
-     * Returns the activity identified by the `activity-id` path parameter.
+     * Returns the activity identified by the `activity-id` path parameter,
+     * provided it belongs to the authenticated user.
      *
-     * Responds with 200 if the activity exists, otherwise 404.
+     * Responds with 200 if the activity exists and is owned, 404 if it does
+     * not exist, 403 if it belongs to another user.
      */
     @OpenApi(
         path = "/api/activities/{activity-id}",
         methods = [HttpMethod.GET],
-        summary = "Get an activity by ID",
+        summary = "Get an activity by ID (own activities only)",
         operationId = "getActivitiesByActivityId",
         tags = ["Activities"],
         pathParams = [
@@ -113,35 +122,42 @@ class ActivityController(
                 content = [OpenApiContent(from = Activity::class)],
                 description = "The activity with the specified ID"
             ),
+            OpenApiResponse(status = "403", description = "The activity belongs to another user"),
             OpenApiResponse(status = "404", description = "Activity not found")
         ]
     )
     fun getActivitiesByActivityId(ctx: Context) {
         val activity = activityDAO.findByActivityId(ctx.pathParam("activity-id").toInt())
-        if (activity != null) {
-            ctx.json(activity)
-            ctx.status(HttpStatus.OK)
-        }
-        else {
-            ctx.status(HttpStatus.NOT_FOUND)
+        when {
+            activity == null -> ctx.status(HttpStatus.NOT_FOUND)
+            activity.userId != ctx.currentUser.id ->
+                ctx.status(HttpStatus.FORBIDDEN).json(
+                    mapOf("message" to "You can only access your own activities")
+                )
+            else -> {
+                ctx.json(activity)
+                ctx.status(HttpStatus.OK)
+            }
         }
     }
 
     /**
-     * Adds the activity supplied as JSON in the request body.
+     * Adds the activity supplied as JSON in the request body. The activity
+     * is always assigned to the authenticated user, regardless of any user
+     * id in the payload.
      *
      * Responds with 201 and the saved activity (including its generated id).
      */
     @OpenApi(
         path = "/api/activities",
         methods = [HttpMethod.POST],
-        summary = "Add an activity",
+        summary = "Add an activity for the authenticated user",
         operationId = "addActivity",
         tags = ["Activities"],
         requestBody = OpenApiRequestBody(
             content = [OpenApiContent(from = Activity::class)],
             required = true,
-            description = "The activity to add"
+            description = "The activity to add (the user id is taken from the authenticated user)"
         ),
         responses = [
             OpenApiResponse(
@@ -153,6 +169,7 @@ class ActivityController(
     )
     fun addActivity(ctx: Context) {
         val activity = jsonToObject<Activity>(ctx.body())
+        activity.userId = ctx.currentUser.id
         val activityId = activityDAO.save(activity)
         if (activityId != null) {
             activity.id = activityId
@@ -162,14 +179,16 @@ class ActivityController(
     }
 
     /**
-     * Deletes the activity identified by the `activity-id` path parameter.
+     * Deletes the activity identified by the `activity-id` path parameter,
+     * provided it belongs to the authenticated user.
      *
-     * Responds with 204 if it was deleted, otherwise 404.
+     * Responds with 404 if it does not exist, 403 if it belongs to another
+     * user, otherwise 204.
      */
     @OpenApi(
         path = "/api/activities/{activity-id}",
         methods = [HttpMethod.DELETE],
-        summary = "Delete an activity by ID",
+        summary = "Delete an activity by ID (own activities only)",
         operationId = "deleteActivityByActivityId",
         tags = ["Activities"],
         pathParams = [
@@ -177,35 +196,55 @@ class ActivityController(
         ],
         responses = [
             OpenApiResponse(status = "204", description = "The activity has been deleted"),
+            OpenApiResponse(status = "403", description = "The activity belongs to another user"),
             OpenApiResponse(status = "404", description = "Activity not found")
         ]
     )
     fun deleteActivityByActivityId(ctx: Context) {
-        if (activityDAO.delete(ctx.pathParam("activity-id").toInt()) != 0)
-            ctx.status(HttpStatus.NO_CONTENT)
-        else
-            ctx.status(HttpStatus.NOT_FOUND)
+        val activity = activityDAO.findByActivityId(ctx.pathParam("activity-id").toInt())
+        when {
+            activity == null -> ctx.status(HttpStatus.NOT_FOUND)
+            activity.userId != ctx.currentUser.id ->
+                ctx.status(HttpStatus.FORBIDDEN).json(
+                    mapOf("message" to "You can only delete your own activities")
+                )
+            else -> {
+                activityDAO.delete(activity.id)
+                ctx.status(HttpStatus.NO_CONTENT)
+            }
+        }
     }
 
     /**
-     * Deletes all activities for the user identified by the `user-id` path parameter.
+     * Deletes all activities of the user identified by the `user-id` path
+     * parameter - which must be the authenticated user.
      *
-     * Responds with 204 if any activities were deleted, otherwise 404.
+     * Responds with 403 for any other user id, otherwise 204 if any
+     * activities were deleted or 404 if there were none.
      */
     @OpenApi(
         path = "/api/users/{user-id}/activities",
         methods = [HttpMethod.DELETE],
-        summary = "Delete all activities for a user",
+        summary = "Delete all activities for a user (own activities only)",
         operationId = "deleteActivitiesByUserId",
         tags = ["Activities"],
         pathParams = [OpenApiParam(name = "user-id", type = Int::class, required = true, description = "The user ID")],
         responses = [
             OpenApiResponse(status = "204", description = "All activities for the user have been deleted"),
-            OpenApiResponse(status = "404", description = "User not found, or the user has no activities")
+            OpenApiResponse(status = "403", description = "The user id is not the authenticated user's own"),
+            OpenApiResponse(status = "404", description = "The user has no activities")
         ]
     )
     fun deleteActivitiesByUserId(ctx: Context) {
-        if (activityDAO.deleteByUserId(ctx.pathParam("user-id").toInt()) != 0)
+        val user = ctx.currentUser
+        val userId = ctx.pathParam("user-id").toInt()
+        if (userId != user.id) {
+            ctx.status(HttpStatus.FORBIDDEN).json(
+                mapOf("message" to "You can only delete your own activities")
+            )
+            return
+        }
+        if (activityDAO.deleteByUserId(userId) != 0)
             ctx.status(HttpStatus.NO_CONTENT)
         else
             ctx.status(HttpStatus.NOT_FOUND)
@@ -213,14 +252,16 @@ class ActivityController(
 
     /**
      * Updates the activity identified by the `activity-id` path parameter
-     * with the activity supplied as JSON in the request body.
+     * with the activity supplied as JSON in the request body, provided it
+     * belongs to the authenticated user.
      *
-     * Responds with 204 if it was updated, otherwise 404.
+     * Responds with 404 if it does not exist, 403 if it belongs to another
+     * user, otherwise 204.
      */
     @OpenApi(
         path = "/api/activities/{activity-id}",
         methods = [HttpMethod.PATCH],
-        summary = "Update an activity by ID",
+        summary = "Update an activity by ID (own activities only)",
         operationId = "updateActivity",
         tags = ["Activities"],
         pathParams = [
@@ -233,15 +274,26 @@ class ActivityController(
         ),
         responses = [
             OpenApiResponse(status = "204", description = "The activity has been updated"),
+            OpenApiResponse(status = "403", description = "The activity belongs to another user"),
             OpenApiResponse(status = "404", description = "Activity not found")
         ]
     )
-
     fun updateActivity(ctx: Context) {
-        val activity = jsonToObject<Activity>(ctx.body())
-        if (activityDAO.update(ctx.pathParam("activity-id").toInt(), activity) != 0)
-            ctx.status(HttpStatus.NO_CONTENT)
-        else
-            ctx.status(HttpStatus.NOT_FOUND)
+        val existing = activityDAO.findByActivityId(ctx.pathParam("activity-id").toInt())
+        when {
+            existing == null -> ctx.status(HttpStatus.NOT_FOUND)
+            existing.userId != ctx.currentUser.id ->
+                ctx.status(HttpStatus.FORBIDDEN).json(
+                    mapOf("message" to "You can only update your own activities")
+                )
+            else -> {
+                val activity = jsonToObject<Activity>(ctx.body())
+                activity.userId = ctx.currentUser.id
+                if (activityDAO.update(existing.id, activity) != 0)
+                    ctx.status(HttpStatus.NO_CONTENT)
+                else
+                    ctx.status(HttpStatus.NOT_FOUND)
+            }
+        }
     }
 }

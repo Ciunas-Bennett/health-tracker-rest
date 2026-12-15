@@ -1,15 +1,16 @@
 package ie.setu.controllers
 
+import ie.setu.auth.JwtService
 import ie.setu.domain.Activity
 import ie.setu.domain.User
 import ie.setu.domain.db.Activities
 import ie.setu.domain.db.Users
+import ie.setu.helpers.AuthApi
 import ie.setu.helpers.ServerContainer
-import ie.setu.helpers.activities
-import ie.setu.helpers.NON_EXISTING_EMAIL
-import ie.setu.helpers.users
-import ie.setu.helpers.VALID_EMAIL
+import ie.setu.helpers.TEST_JWT_SECRET
 import ie.setu.helpers.VALID_NAME
+import ie.setu.helpers.VALID_PASSWORD
+import ie.setu.helpers.activities
 import ie.setu.domain.repository.UserDAO
 import ie.setu.utils.jsonObjectMapper
 import ie.setu.utils.jsonToObject
@@ -18,14 +19,16 @@ import kong.unirest.core.JsonNode
 import org.jetbrains.exposed.sql.Database
 import org.jetbrains.exposed.sql.SchemaUtils
 import org.jetbrains.exposed.sql.transactions.transaction
+import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertNotEquals
+import org.junit.jupiter.api.Assertions.assertNull
 import org.junit.jupiter.api.BeforeAll
 import org.junit.jupiter.api.Nested
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.TestInstance
-import org.junit.jupiter.api.Assertions.assertEquals
 import kong.unirest.core.Unirest
-import org.junit.jupiter.api.Assertions.assertNotEquals
 import org.joda.time.DateTime
+import java.util.concurrent.atomic.AtomicInteger
 
 @TestInstance(TestInstance.Lifecycle.PER_CLASS)
 class HealthTrackerControllerTest {
@@ -33,7 +36,12 @@ class HealthTrackerControllerTest {
     private val app = ServerContainer.instance
     private val origin = "http://localhost:" + app.port()
 
+    /** A registered, logged-in user together with their bearer token. */
+    private data class TestUser(val user: User, val token: String)
+
     companion object {
+        private val userCounter = AtomicInteger()
+
         @BeforeAll
         @JvmStatic
         fun setupInMemoryDatabase() {
@@ -44,331 +52,234 @@ class HealthTrackerControllerTest {
                 password = ""
             )
             transaction {
-                SchemaUtils.create(Users, Activities)
+                // idempotent: other test classes may have created the schema already
+                SchemaUtils.createMissingTablesAndColumns(Users, Activities)
             }
         }
     }
+
+    /** Registers and logs in a fresh user with a unique email. */
+    private fun registerTestUser(name: String = VALID_NAME): TestUser {
+        val email = "user-${userCounter.incrementAndGet()}@test.com"
+        val (user, token) = AuthApi.registerAndLogin(origin, name, email, VALID_PASSWORD)
+        return TestUser(user, token)
+    }
+
     @Nested
     inner class ReadUsers {
-        @Test
-        fun `get all users from the database returns 200 or 404 response`() {
-            val response = Unirest.get(origin + "/api/users/").asString()
-            if (response.status == 200) {
-                val retrievedUsers: ArrayList<User> = jsonToObject(response.body.toString())
-                assertNotEquals(0, retrievedUsers.size)
-            }
-            else {
-                assertEquals(404, response.status)
-            }
-        }
-
 
         @Test
-        fun `get user by id when user does not exist returns 404 response`() {
+        fun `GET all users returns only the authenticated user`() {
+            val testUser = registerTestUser()
+            registerTestUser(name = "Another User")
 
-            //Arrange - test data for user id
-            val id = Integer.MIN_VALUE
+            val response = retrieveAllUsers(testUser.token)
 
-            // Act - attempt to retrieve the non-existent user from the database
-            val retrieveResponse = Unirest.get(origin + "/api/users/${id}").asString()
-
-            // Assert -  verify return code
-            assertEquals(404, retrieveResponse.status)
+            assertEquals(200, response.status)
+            val retrievedUsers: ArrayList<User> = jsonToObject(response.body.toString())
+            assertEquals(1, retrievedUsers.size)
+            assertEquals(testUser.user.id, retrievedUsers[0].id)
         }
 
         @Test
-        fun `get user by email when user does not exist returns 404 response`() {
-            // Arrange & Act - attempt to retrieve the non-existent user from the database
-            val retrieveResponse = Unirest.get(origin + "/api/users/email/${NON_EXISTING_EMAIL}").asString()
-            // Assert -  verify return code
-            assertEquals(404, retrieveResponse.status)
-        }
-        @Test
-        fun `getting a user by id when id exists, returns a 200 response`() {
+        fun `GET user by id when it is your own id returns a 200 response`() {
+            val testUser = registerTestUser()
 
-            //Arrange - add the user
-            val addResponse = addUser(VALID_NAME, VALID_EMAIL)
-            val addedUser : User = jsonToObject(addResponse.body.toString())
+            val retrieveResponse = retrieveUserById(testUser.user.id, testUser.token)
 
-            //Assert - retrieve the added user from the database and verify return code
-            val retrieveResponse = retrieveUserById(addedUser.id)
             assertEquals(200, retrieveResponse.status)
-
-            //After - restore the db to previous state by deleting the added user
-            deleteUser(addedUser.id)
+            val retrievedUser: User = jsonToObject(retrieveResponse.body.toString())
+            assertEquals(testUser.user.email, retrievedUser.email)
         }
 
         @Test
-        fun `getting a user by email when email exists, returns a 200 response`() {
+        fun `GET user by id belonging to another user returns a 403 response`() {
+            val testUser = registerTestUser()
+            val other = registerTestUser(name = "Other User")
 
-            //Arrange - add the user
-            addUser(VALID_NAME, VALID_EMAIL)
-
-            //Assert - retrieve the added user from the database and verify return code
-            val retrieveResponse = retrieveUserByEmail(VALID_EMAIL)
-            assertEquals(200, retrieveResponse.status)
-
-            //After - restore the db to previous state by deleting the added user
-            val retrievedUser : User = jsonToObject(retrieveResponse.body.toString())
-            deleteUser(retrievedUser.id)
+            assertEquals(403, retrieveUserById(other.user.id, testUser.token).status)
         }
 
-    }
-
-    @Nested
-    inner class CreateUsers {
         @Test
-        fun `add a user with correct details returns a 201 response`() {
+        fun `GET user by email when it is your own email returns a 200 response`() {
+            val testUser = registerTestUser()
 
-            //Arrange & Act & Assert
-            //    add the user and verify return code (using fixture data)
-            val addResponse = addUser(VALID_NAME, VALID_EMAIL)
-            assertEquals(201, addResponse.status)
-
-            //Assert - retrieve the added user from the database and verify return code
-            val retrieveResponse= retrieveUserByEmail(VALID_EMAIL)
-            assertEquals(200, retrieveResponse.status)
-
-            //Assert - verify the contents of the retrieved user
-            val retrievedUser : User = jsonToObject(addResponse.body.toString())
-            assertEquals(VALID_EMAIL, retrievedUser.email)
-            assertEquals(VALID_NAME, retrievedUser.name)
-
-            //After - restore the db to previous state by deleting the added user
-            val deleteResponse = deleteUser(retrievedUser.id)
-            assertEquals(204, deleteResponse.status)
+            assertEquals(200, retrieveUserByEmail(testUser.user.email, testUser.token).status)
         }
+
         @Test
-        fun `multiple users added to table can be retrieved successfully`() {
-            transaction {
-                val userDAO = populateUserTable()
+        fun `GET user by email belonging to another user returns a 403 response`() {
+            val testUser = registerTestUser()
+            val other = registerTestUser(name = "Other User")
 
-                assertEquals(3, userDAO.getAll().size)
-                assertEquals(users[0].name, userDAO.findByEmail(users[0].email)?.name)
-                assertEquals(users[1].name, userDAO.findByEmail(users[1].email)?.name)
-                assertEquals(users[2].name, userDAO.findByEmail(users[2].email)?.name)
-            }
+            assertEquals(403, retrieveUserByEmail(other.user.email, testUser.token).status)
         }
-
     }
 
     @Nested
     inner class UpdateUsers {
+
         @Test
-        fun `updating a user when it exists, returns a 204 response`() {
-
-            //Arrange - add the user that we plan to do an update on
+        fun `updating your own user returns a 204 response and persists the change`() {
+            val testUser = registerTestUser()
             val updatedName = "Updated Name"
-            val updatedEmail = "Updated Email"
-            val addedResponse = addUser(VALID_NAME, VALID_EMAIL)
-            val addedUser : User = jsonToObject(addedResponse.body.toString())
+            val updatedEmail = "updated-${testUser.user.id}@test.com"
 
-            //Act & Assert - update the email and name of the retrieved user and assert 204 is returned
-            assertEquals(204, updateUser(addedUser.id, updatedName, updatedEmail).status)
+            assertEquals(204, updateUser(testUser.user.id, updatedName, updatedEmail, testUser.token).status)
 
-            //Act & Assert - retrieve updated user and assert details are correct
-            val updatedUserResponse = retrieveUserById(addedUser.id)
-            val updatedUser : User = jsonToObject(updatedUserResponse.body.toString())
+            val updatedUserResponse = retrieveUserById(testUser.user.id, testUser.token)
+            assertEquals(200, updatedUserResponse.status)
+            val updatedUser: User = jsonToObject(updatedUserResponse.body.toString())
             assertEquals(updatedName, updatedUser.name)
             assertEquals(updatedEmail, updatedUser.email)
-
-            //After - restore the db to previous state by deleting the added user
-            deleteUser(addedUser.id)
         }
 
         @Test
-        fun `updating a user when it doesn't exist, returns a 404 response`() {
+        fun `updating another user's id returns a 403 response`() {
+            val testUser = registerTestUser()
+            val other = registerTestUser(name = "Other User")
 
-            //Arrange - creating some text fixture data
-            val updatedName = "Updated Name"
-            val updatedEmail = "Updated Email"
-
-            //Act & Assert - attempt to update the email and name of user that doesn't exist
-            assertEquals(404, updateUser(-1, updatedName, updatedEmail).status)
+            assertEquals(403, updateUser(other.user.id, "X", "x@x.ie", testUser.token).status)
         }
-
     }
 
     @Nested
     inner class DeleteUsers {
 
         @Test
-        fun `deleting a user when it doesn't exist, returns a 404 response`() {
-            //Act & Assert - attempt to delete a user that doesn't exist
-            assertEquals(404, deleteUser(-1).status)
+        fun `deleting your own user returns a 204 response and invalidates the token`() {
+            val testUser = registerTestUser()
+
+            assertEquals(204, deleteUser(testUser.user.id, testUser.token).status)
+
+            // the token now refers to a deleted user -> rejected with 401
+            assertEquals(401, retrieveUserById(testUser.user.id, testUser.token).status)
         }
 
         @Test
-        fun `deleting a user when it exists, returns a 204 response`() {
+        fun `deleting another user's id returns a 403 response`() {
+            val testUser = registerTestUser()
+            val other = registerTestUser(name = "Other User")
 
-            //Arrange - add the user that we plan to do a delete on
-            val addedResponse = addUser(VALID_NAME, VALID_EMAIL)
-            val addedUser : User = jsonToObject(addedResponse.body.toString())
-
-            //Act & Assert - delete the added user and assert a 204 is returned
-            assertEquals(204, deleteUser(addedUser.id).status)
-
-            //Act & Assert - attempt to retrieve the deleted user --> 404 response
-            assertEquals(404, retrieveUserById(addedUser.id).status)
+            assertEquals(403, deleteUser(other.user.id, testUser.token).status)
+            // the other user is untouched
+            assertEquals(200, retrieveUserById(other.user.id, other.token).status)
         }
-
     }
+
     @Nested
     inner class CreateActivities {
-        //   post(  "/api/activities", ActivityController::addActivity)
 
         @Test
-        fun `add an activity when a user exists for it, returns a 201 response`() {
+        fun `add an activity returns 201 and assigns it to the authenticated user`() {
+            val testUser = registerTestUser()
 
-            //Arrange - add a user to attach the activity to
-            val addedUser = addTestUser()
-
-            //Act & Assert - add the activity and verify return code (using fixture data)
             val addResponse = addActivity(
                 activities[0].description, activities[0].duration,
-                activities[0].calories, activities[0].started, addedUser.id
+                activities[0].calories, activities[0].started, testUser.token
             )
             assertEquals(201, addResponse.status)
 
-            //Assert - verify the contents of the returned activity
             val addedActivity: Activity = jsonToObject(addResponse.body.toString())
             assertEquals(activities[0].description, addedActivity.description)
-            assertEquals(activities[0].duration, addedActivity.duration)
-            assertEquals(activities[0].calories, addedActivity.calories)
-            assertEquals(addedUser.id, addedActivity.userId)
+            assertEquals(testUser.user.id, addedActivity.userId)
 
-            //Assert - retrieve the added activity from the database and verify return code
-            assertEquals(200, retrieveActivityById(addedActivity.id).status)
+            assertEquals(200, retrieveActivityById(addedActivity.id, testUser.token).status)
 
-            //After - restore the db to previous state by deleting the added activity and user
-            assertEquals(204, deleteActivityById(addedActivity.id).status)
-            deleteUser(addedUser.id)
+            assertEquals(204, deleteActivityById(addedActivity.id, testUser.token).status)
+        }
+
+        @Test
+        fun `an activity payload naming another user is still assigned to the authenticated user`() {
+            val testUser = registerTestUser()
+
+            val addResponse = addActivityForUser(
+                activities[0].description, activities[0].duration,
+                activities[0].calories, activities[0].started,
+                userId = testUser.user.id + 1000, token = testUser.token
+            )
+            assertEquals(201, addResponse.status)
+
+            val addedActivity: Activity = jsonToObject(addResponse.body.toString())
+            assertEquals(testUser.user.id, addedActivity.userId)
+
+            assertEquals(204, deleteActivityById(addedActivity.id, testUser.token).status)
         }
     }
 
     @Nested
     inner class ReadActivities {
-        //   get(   "/api/users/{user-id}/activities", ActivityController::getActivitiesByUserId)
-        //   get(   "/api/activities", ActivityController::getAllActivities)
-        //   get(   "/api/activities/{activity-id}", ActivityController::getActivitiesByActivityId)
 
         @Test
-        fun `get all activities from the database returns 200 or 404 response`() {
-            val response = retrieveAllActivities()
-            if (response.status == 200) {
-                val retrievedActivities: ArrayList<Activity> = jsonToObject(response.body.toString())
-                assertNotEquals(0, retrievedActivities.size)
-            }
-            else {
-                assertEquals(404, response.status)
-            }
+        fun `GET all activities returns only the authenticated user's activities`() {
+            val testUser = registerTestUser()
+            val other = registerTestUser(name = "Other User")
+            val ownActivity = addActivityForSelf(testUser)
+            addActivityForSelf(other)
+
+            val response = retrieveAllActivities(testUser.token)
+
+            assertEquals(200, response.status)
+            val retrievedActivities: ArrayList<Activity> = jsonToObject(response.body.toString())
+            assertEquals(1, retrievedActivities.size)
+            assertEquals(ownActivity.id, retrievedActivities[0].id)
+
+            deleteActivityById(ownActivity.id, testUser.token)
         }
 
         @Test
-        fun `get all activities when activities exist, returns a 200 response`() {
-
-            //Arrange - add a user and an activity
-            val addedUser = addTestUser()
-            val addedActivity: Activity = jsonToObject(addActivity(
-                activities[0].description, activities[0].duration,
-                activities[0].calories, activities[0].started, addedUser.id
-            ).body.toString())
-
-            //Act & Assert - retrieve all activities and verify return code
-            assertEquals(200, retrieveAllActivities().status)
-
-            //After - restore the db to previous state
-            deleteActivityById(addedActivity.id)
-            deleteUser(addedUser.id)
+        fun `GET activity by id when it does not exist returns a 404 response`() {
+            val testUser = registerTestUser()
+            assertEquals(404, retrieveActivityById(Integer.MIN_VALUE, testUser.token).status)
         }
 
         @Test
-        fun `get activity by activity id when activity does not exist returns 404 response`() {
-            assertEquals(404, retrieveActivityById(Integer.MIN_VALUE).status)
+        fun `GET activity by id belonging to another user returns a 403 response`() {
+            val testUser = registerTestUser()
+            val other = registerTestUser(name = "Other User")
+            val otherActivity = addActivityForSelf(other)
+
+            assertEquals(403, retrieveActivityById(otherActivity.id, testUser.token).status)
         }
 
         @Test
-        fun `get activity by activity id when activity exists returns a 200 response`() {
-
-            //Arrange - add a user and an activity
-            val addedUser = addTestUser()
-            val addedActivity: Activity = jsonToObject(addActivity(
-                activities[0].description, activities[0].duration,
-                activities[0].calories, activities[0].started, addedUser.id
-            ).body.toString())
-
-            //Act & Assert - retrieve the activity and verify return code and contents
-            val retrieveResponse = retrieveActivityById(addedActivity.id)
-            assertEquals(200, retrieveResponse.status)
-            val retrievedActivity: Activity = jsonToObject(retrieveResponse.body.toString())
-            assertEquals(addedActivity.id, retrievedActivity.id)
-            assertEquals(activities[0].description, retrievedActivity.description)
-
-            //After - restore the db to previous state
-            deleteActivityById(addedActivity.id)
-            deleteUser(addedUser.id)
+        fun `GET activities by user id when the user has no activities returns a 404 response`() {
+            val testUser = registerTestUser()
+            assertEquals(404, retrieveActivitiesByUserId(testUser.user.id, testUser.token).status)
         }
 
         @Test
-        fun `get activities by user id when user does not exist returns 404 response`() {
-            assertEquals(404, retrieveActivitiesByUserId(Integer.MIN_VALUE).status)
-        }
+        fun `GET activities by user id for your own id returns a 200 response with your activities`() {
+            val testUser = registerTestUser()
+            val activity1 = addActivityForSelf(testUser)
+            val activity2 = addActivityForSelf(testUser)
 
-        @Test
-        fun `get activities by user id when user exists but has no activities returns 404 response`() {
-
-            //Arrange - add a user with no activities
-            val addedUser = addTestUser()
-
-            //Act & Assert - retrieve the activities of the user
-            assertEquals(404, retrieveActivitiesByUserId(addedUser.id).status)
-
-            //After - restore the db to previous state
-            deleteUser(addedUser.id)
-        }
-
-        @Test
-        fun `get activities by user id when user has activities returns a 200 response`() {
-
-            //Arrange - add a user and two activities
-            val addedUser = addTestUser()
-            val activity1: Activity = jsonToObject(addActivity(
-                activities[0].description, activities[0].duration,
-                activities[0].calories, activities[0].started, addedUser.id
-            ).body.toString())
-            val activity2: Activity = jsonToObject(addActivity(
-                activities[1].description, activities[1].duration,
-                activities[1].calories, activities[1].started, addedUser.id
-            ).body.toString())
-
-            //Act & Assert - retrieve the activities of the user and verify them
-            val retrieveResponse = retrieveActivitiesByUserId(addedUser.id)
+            val retrieveResponse = retrieveActivitiesByUserId(testUser.user.id, testUser.token)
             assertEquals(200, retrieveResponse.status)
             val retrievedActivities: ArrayList<Activity> = jsonToObject(retrieveResponse.body.toString())
             assertEquals(2, retrievedActivities.size)
 
-            //After - restore the db to previous state
-            deleteActivityById(activity1.id)
-            deleteActivityById(activity2.id)
-            deleteUser(addedUser.id)
+            deleteActivityById(activity1.id, testUser.token)
+            deleteActivityById(activity2.id, testUser.token)
+        }
+
+        @Test
+        fun `GET activities by user id for another user returns a 403 response`() {
+            val testUser = registerTestUser()
+            val other = registerTestUser(name = "Other User")
+
+            assertEquals(403, retrieveActivitiesByUserId(other.user.id, testUser.token).status)
         }
     }
 
     @Nested
     inner class UpdateActivities {
-        //  patch( "/api/activities/{activity-id}", ActivityController::updateActivity)
 
         @Test
-        fun `updating an activity when it exists, returns a 204 response`() {
+        fun `updating your own activity returns a 204 response and persists the change`() {
+            val testUser = registerTestUser()
+            val addedActivity = addActivityForSelf(testUser)
 
-            //Arrange - add a user and the activity that we plan to do an update on
-            val addedUser = addTestUser()
-            val addedActivity: Activity = jsonToObject(addActivity(
-                activities[0].description, activities[0].duration,
-                activities[0].calories, activities[0].started, addedUser.id
-            ).body.toString())
-
-            //Act & Assert - update the activity and assert 204 is returned
             val updatedDescription = "Updated Description"
             val updatedDuration = 99.0
             val updatedCalories = 999
@@ -378,197 +289,240 @@ class HealthTrackerControllerTest {
                 duration = updatedDuration,
                 calories = updatedCalories,
                 started = activities[0].started,
-                userId = addedUser.id
+                userId = testUser.user.id
             )
-            assertEquals(204, updateActivity(addedActivity.id, updatedActivityObj).status)
+            assertEquals(204, updateActivity(addedActivity.id, updatedActivityObj, testUser.token).status)
 
-            //Act & Assert - retrieve updated activity and assert details are correct
-            val updatedActivity: Activity = jsonToObject(retrieveActivityById(addedActivity.id).body.toString())
+            val updatedActivity: Activity = jsonToObject(
+                retrieveActivityById(addedActivity.id, testUser.token).body.toString()
+            )
             assertEquals(updatedDescription, updatedActivity.description)
             assertEquals(updatedDuration, updatedActivity.duration)
             assertEquals(updatedCalories, updatedActivity.calories)
 
-            //After - restore the db to previous state
-            deleteActivityById(addedActivity.id)
-            deleteUser(addedUser.id)
+            deleteActivityById(addedActivity.id, testUser.token)
         }
 
         @Test
-        fun `updating an activity when it doesn't exist, returns a 404 response`() {
-
-            //Arrange - add a user to attach the (non-existent) activity to
-            val addedUser = addTestUser()
-
-            //Act & Assert - attempt to update an activity that doesn't exist
+        fun `updating an activity that doesn't exist returns a 404 response`() {
+            val testUser = registerTestUser()
             val nonExistentActivity = Activity(
                 id = -1,
                 description = "Updated Description",
                 duration = 99.0,
                 calories = 999,
                 started = activities[0].started,
-                userId = addedUser.id
+                userId = testUser.user.id
             )
-            assertEquals(404, updateActivity(-1, nonExistentActivity).status)
+            assertEquals(404, updateActivity(-1, nonExistentActivity, testUser.token).status)
+        }
 
-            //After - restore the db to previous state
-            deleteUser(addedUser.id)
+        @Test
+        fun `updating another user's activity returns a 403 response`() {
+            val testUser = registerTestUser()
+            val other = registerTestUser(name = "Other User")
+            val otherActivity = addActivityForSelf(other)
+
+            val update = Activity(
+                id = otherActivity.id,
+                description = "Hacked",
+                duration = 1.0,
+                calories = 1,
+                started = activities[0].started,
+                userId = testUser.user.id
+            )
+            assertEquals(403, updateActivity(otherActivity.id, update, testUser.token).status)
         }
     }
 
     @Nested
     inner class DeleteActivities {
-        //   delete("/api/activities/{activity-id}", ActivityController::deleteActivityByActivityId)
-        //   delete("/api/users/{user-id}/activities", ActivityController::deleteActivitiesByUserId)
 
         @Test
-        fun `deleting an activity by activity id when it doesn't exist, returns a 404 response`() {
-            assertEquals(404, deleteActivityById(-1).status)
+        fun `deleting an activity by id when it doesn't exist returns a 404 response`() {
+            val testUser = registerTestUser()
+            assertEquals(404, deleteActivityById(-1, testUser.token).status)
         }
 
         @Test
-        fun `deleting an activity by activity id when it exists, returns a 204 response`() {
+        fun `deleting your own activity returns a 204 response and then a 404`() {
+            val testUser = registerTestUser()
+            val addedActivity = addActivityForSelf(testUser)
 
-            //Arrange - add a user and the activity that we plan to do a delete on
-            val addedUser = addTestUser()
-            val addedActivity: Activity = jsonToObject(addActivity(
-                activities[0].description, activities[0].duration,
-                activities[0].calories, activities[0].started, addedUser.id
-            ).body.toString())
-
-            //Act & Assert - delete the added activity and assert a 204 is returned
-            assertEquals(204, deleteActivityById(addedActivity.id).status)
-
-            //Act & Assert - attempt to retrieve the deleted activity --> 404 response
-            assertEquals(404, retrieveActivityById(addedActivity.id).status)
-
-            //After - restore the db to previous state
-            deleteUser(addedUser.id)
+            assertEquals(204, deleteActivityById(addedActivity.id, testUser.token).status)
+            assertEquals(404, retrieveActivityById(addedActivity.id, testUser.token).status)
         }
 
         @Test
-        fun `deleting activities by user id when user doesn't exist, returns a 404 response`() {
-            assertEquals(404, deleteActivitiesByUserId(-1).status)
+        fun `deleting another user's activity returns a 403 response`() {
+            val testUser = registerTestUser()
+            val other = registerTestUser(name = "Other User")
+            val otherActivity = addActivityForSelf(other)
+
+            assertEquals(403, deleteActivityById(otherActivity.id, testUser.token).status)
         }
 
         @Test
-        fun `deleting activities by user id when activities exist, returns a 204 response`() {
+        fun `deleting your activities by user id returns a 204 response`() {
+            val testUser = registerTestUser()
+            addActivityForSelf(testUser)
+            addActivityForSelf(testUser)
 
-            //Arrange - add a user and two activities that we plan to do a delete on
-            val addedUser = addTestUser()
-            addActivity(
-                activities[0].description, activities[0].duration,
-                activities[0].calories, activities[0].started, addedUser.id
-            )
-            addActivity(
-                activities[1].description, activities[1].duration,
-                activities[1].calories, activities[1].started, addedUser.id
-            )
+            assertEquals(204, deleteActivitiesByUserId(testUser.user.id, testUser.token).status)
+            assertEquals(404, retrieveActivitiesByUserId(testUser.user.id, testUser.token).status)
+        }
 
-            //Act & Assert - delete the activities of the user and assert a 204 is returned
-            assertEquals(204, deleteActivitiesByUserId(addedUser.id).status)
+        @Test
+        fun `deleting activities by another user's id returns a 403 response`() {
+            val testUser = registerTestUser()
+            val other = registerTestUser(name = "Other User")
 
-            //Act & Assert - attempt to retrieve the deleted activities --> 404 response
-            assertEquals(404, retrieveActivitiesByUserId(addedUser.id).status)
-
-            //After - restore the db to previous state
-            deleteUser(addedUser.id)
+            assertEquals(403, deleteActivitiesByUserId(other.user.id, testUser.token).status)
         }
     }
 
+    @Nested
+    inner class Authorisation {
 
+        @Test
+        fun `GET users without a token returns a 401 response`() {
+            assertEquals(401, Unirest.get(origin + "/api/users").asString().status)
+        }
 
-    //helper function to add a test user to the database
-    private fun addUser (name: String, email: String): HttpResponse<JsonNode> {
-        return Unirest.post(origin + "/api/users")
-            .body("{\"name\":\"$name\", \"email\":\"$email\"}")
-            .asJson()
+        @Test
+        fun `GET users with a malformed token returns a 401 response`() {
+            val response = Unirest.get(origin + "/api/users")
+                .header("Authorization", "Bearer not-a-real-token")
+                .asString()
+            assertEquals(401, response.status)
+        }
+
+        @Test
+        fun `GET users with an expired token returns a 401 response`() {
+            val testUser = registerTestUser()
+            val expiredToken = JwtService(TEST_JWT_SECRET)
+                .generateToken(testUser.user, expiresInSeconds = -60)
+
+            val response = Unirest.get(origin + "/api/users")
+                .header("Authorization", "Bearer $expiredToken")
+                .asString()
+            assertEquals(401, response.status)
+        }
+
+        @Test
+        fun `POST an activity without a token returns a 401 response`() {
+            assertEquals(401, Unirest.post(origin + "/api/activities").asString().status)
+        }
     }
-    //helper function to delete a test user from the database
-    private fun deleteUser (id: Int): HttpResponse<String> {
-        return Unirest.delete(origin + "/api/users/$id").asString()
-    }
 
-    //helper function to retrieve a test user from the database by email
-    private fun retrieveUserByEmail(email : String) : HttpResponse<String> {
-        return Unirest.get(origin + "/api/users/email/${email}").asString()
-    }
+    @Nested
+    inner class DaoFixtures {
+        @Test
+        fun `multiple users added via the DAO can be retrieved by email`() {
+            transaction {
+                val userDAO = UserDAO()
+                userDAO.save(ie.setu.helpers.users[0])
+                userDAO.save(ie.setu.helpers.users[1])
+                userDAO.save(ie.setu.helpers.users[2])
 
-    //helper function to retrieve a test user from the database by id
-    private fun retrieveUserById(id: Int) : HttpResponse<String> {
-        return Unirest.get(origin + "/api/users/${id}").asString()
-    }
-
-    private fun populateUserTable(): UserDAO {
-        SchemaUtils.create(Users)
-        val userDAO = UserDAO()
-        userDAO.save(users[0])
-        userDAO.save(users[1])
-        userDAO.save(users[2])
-        return userDAO
-    }
-
-    //helper function to add a test user to the database
-    private fun updateUser (id: Int, name: String, email: String): HttpResponse<JsonNode> {
-        return Unirest.patch(origin + "/api/users/$id")
-            .body("{\"name\":\"$name\", \"email\":\"$email\"}")
-            .asJson()
+                assertEquals(ie.setu.helpers.users[0].name, userDAO.findByEmail(ie.setu.helpers.users[0].email)?.name)
+                assertEquals(ie.setu.helpers.users[1].name, userDAO.findByEmail(ie.setu.helpers.users[1].email)?.name)
+                assertEquals(ie.setu.helpers.users[2].name, userDAO.findByEmail(ie.setu.helpers.users[2].email)?.name)
+            }
+        }
     }
 
     //--------------------------------------------------------------
-    // Activity helper functions
+    // User helper functions (all authenticated)
     //--------------------------------------------------------------
 
-    //helper function to add a test activity to the database
+    private fun retrieveAllUsers(token: String): HttpResponse<String> =
+        Unirest.get(origin + "/api/users")
+            .header("Authorization", "Bearer $token")
+            .asString()
+
+    private fun retrieveUserByEmail(email: String, token: String): HttpResponse<String> =
+        Unirest.get(origin + "/api/users/email/${email}")
+            .header("Authorization", "Bearer $token")
+            .asString()
+
+    private fun retrieveUserById(id: Int, token: String): HttpResponse<String> =
+        Unirest.get(origin + "/api/users/${id}")
+            .header("Authorization", "Bearer $token")
+            .asString()
+
+    private fun updateUser(id: Int, name: String, email: String, token: String): HttpResponse<JsonNode> =
+        Unirest.patch(origin + "/api/users/$id")
+            .header("Authorization", "Bearer $token")
+            .body("{\"name\":\"$name\", \"email\":\"$email\"}")
+            .asJson()
+
+    private fun deleteUser(id: Int, token: String): HttpResponse<String> =
+        Unirest.delete(origin + "/api/users/$id")
+            .header("Authorization", "Bearer $token")
+            .asString()
+
+    //--------------------------------------------------------------
+    // Activity helper functions (all authenticated)
+    //--------------------------------------------------------------
+
     private fun addActivity(description: String, duration: Double, calories: Int,
-                            started: DateTime, userId: Int): HttpResponse<JsonNode> {
-        return Unirest.post(origin + "/api/activities")
+                            started: DateTime, token: String): HttpResponse<JsonNode> =
+        addActivityForUser(description, duration, calories, started, userId = 0, token = token)
+
+    /** POSTs an activity explicitly naming [userId] in the payload (to test ownership forcing). */
+    private fun addActivityForUser(description: String, duration: Double, calories: Int,
+                                   started: DateTime, userId: Int, token: String): HttpResponse<JsonNode> =
+        Unirest.post(origin + "/api/activities")
+            .header("Authorization", "Bearer $token")
             .body(activityJson(description, duration, calories, started, userId))
             .asJson()
-    }
 
-    //helper function to update a test activity in the database
-    private fun updateActivity(id: Int, activity: Activity): HttpResponse<JsonNode> {
-        return Unirest.patch(origin + "/api/activities/$id")
+    /** Adds an activity owned by the [testUser] and returns it parsed. */
+    private fun addActivityForSelf(testUser: TestUser): Activity =
+        jsonToObject(
+            addActivityForUser(
+                activities[0].description, activities[0].duration,
+                activities[0].calories, activities[0].started,
+                userId = testUser.user.id, token = testUser.token
+            ).body.toString()
+        )
+
+    private fun updateActivity(id: Int, activity: Activity, token: String): HttpResponse<JsonNode> =
+        Unirest.patch(origin + "/api/activities/$id")
+            .header("Authorization", "Bearer $token")
             .body(jsonObjectMapper().writeValueAsString(activity))
             .asJson()
-    }
 
-    //helper function to retrieve all activities from the database
-    private fun retrieveAllActivities(): HttpResponse<String> {
-        return Unirest.get(origin + "/api/activities").asString()
-    }
+    private fun retrieveAllActivities(token: String): HttpResponse<String> =
+        Unirest.get(origin + "/api/activities")
+            .header("Authorization", "Bearer $token")
+            .asString()
 
-    //helper function to retrieve a test activity from the database by activity id
-    private fun retrieveActivityById(id: Int): HttpResponse<String> {
-        return Unirest.get(origin + "/api/activities/$id").asString()
-    }
+    private fun retrieveActivityById(id: Int, token: String): HttpResponse<String> =
+        Unirest.get(origin + "/api/activities/${id}")
+            .header("Authorization", "Bearer $token")
+            .asString()
 
-    //helper function to retrieve the test activities of a user from the database by user id
-    private fun retrieveActivitiesByUserId(userId: Int): HttpResponse<String> {
-        return Unirest.get(origin + "/api/users/$userId/activities").asString()
-    }
+    private fun retrieveActivitiesByUserId(userId: Int, token: String): HttpResponse<String> =
+        Unirest.get(origin + "/api/users/$userId/activities")
+            .header("Authorization", "Bearer $token")
+            .asString()
 
-    //helper function to delete a test activity from the database by activity id
-    private fun deleteActivityById(id: Int): HttpResponse<String> {
-        return Unirest.delete(origin + "/api/activities/$id").asString()
-    }
+    private fun deleteActivityById(id: Int, token: String): HttpResponse<String> =
+        Unirest.delete(origin + "/api/activities/$id")
+            .header("Authorization", "Bearer $token")
+            .asString()
 
-    //helper function to delete all the test activities of a user from the database by user id
-    private fun deleteActivitiesByUserId(userId: Int): HttpResponse<String> {
-        return Unirest.delete(origin + "/api/users/$userId/activities").asString()
-    }
+    private fun deleteActivitiesByUserId(userId: Int, token: String): HttpResponse<String> =
+        Unirest.delete(origin + "/api/users/$userId/activities")
+            .header("Authorization", "Bearer $token")
+            .asString()
 
-    //helper function to build the json body of an activity
     private fun activityJson(description: String, duration: Double, calories: Int,
                              started: DateTime, userId: Int): String {
         return jsonObjectMapper().writeValueAsString(
             Activity(0, description, duration, calories, started, userId)
         )
     }
-
-    //helper function to add a test user and return it
-    private fun addTestUser(): User {
-        return jsonToObject(addUser(VALID_NAME, VALID_EMAIL).body.toString())
-    }
-
 }
