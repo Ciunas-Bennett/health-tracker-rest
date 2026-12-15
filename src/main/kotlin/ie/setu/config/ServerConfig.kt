@@ -1,8 +1,12 @@
 package ie.setu.config
 
+import ie.setu.auth.JwtService
 import ie.setu.controllers.ActivityController
+import ie.setu.controllers.AuthController
 import ie.setu.controllers.UserController
+import ie.setu.domain.repository.UserDAO
 import ie.setu.utils.jsonObjectMapper
+import io.github.oshai.kotlinlogging.KotlinLogging
 import io.javalin.Javalin
 import io.javalin.config.JavalinConfig
 import io.javalin.http.HttpStatus
@@ -10,11 +14,35 @@ import io.javalin.json.JavalinJackson
 import io.javalin.openapi.plugin.OpenApiPlugin
 import io.javalin.openapi.plugin.redoc.ReDocPlugin
 import io.javalin.openapi.plugin.swagger.SwaggerPlugin
+import java.util.UUID
 
 private const val DEFAULT_PORT = 8080
 private const val DEFAULT_WEB_ORIGIN = "http://localhost:5173"
 
-class ServerConfig {
+private val logger = KotlinLogging.logger {}
+
+/**
+ * The token-signing secret. In production it comes from the JWT_SECRET
+ * environment variable (at least 32 characters); without it a random secret
+ * is generated per start, so tokens are invalidated on restart (development).
+ */
+private fun jwtSecretFromEnv(): String {
+    val secret = System.getenv("JWT_SECRET")
+    if (secret != null) {
+        return secret
+    }
+    logger.warn { "JWT_SECRET not set - using a random development secret; tokens are invalidated on restart" }
+    return UUID.randomUUID().toString() + UUID.randomUUID()
+}
+
+class ServerConfig(private val jwtSecret: String = jwtSecretFromEnv()) {
+
+    private val userDAO = UserDAO()
+    private val jwtService = JwtService(jwtSecret)
+    private val userController = UserController()
+    private val activityController = ActivityController()
+    private val authController = AuthController(userDAO, jwtService)
+
     private fun getRemoteAssignedPort(): Int {
         val remotePort = System.getenv("PORT")
         return if (remotePort != null) {
@@ -80,8 +108,12 @@ class ServerConfig {
     }
 
     private fun registerRoutes(config: JavalinConfig) {
-        val userController = UserController()
-        val activityController = ActivityController()
+        // authentication endpoints (public)
+        config.routes.post("/api/auth/register", authController::register)
+        config.routes.post("/api/auth/login", authController::login)
+        config.routes.post("/api/auth/logout", authController::logout)
+
+        //USERS - API CRUD
         config.routes.get("/api/users", userController::getAllUsers)
         config.routes.get("/api/users/{user-id}", userController::getUserByUserId)
         config.routes.get("/api/users/email/{email}", userController::getUserByEmail)
