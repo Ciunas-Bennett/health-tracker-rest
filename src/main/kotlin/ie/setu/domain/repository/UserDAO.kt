@@ -69,4 +69,13 @@ class UserDAO {
             }
         }
     }
+
+    /** Sets the password hash of an account that predates authentication. */
+    fun updatePasswordHash(id: Int, passwordHash: String): Int {
+        return transaction {
+            Users.update({ Users.id eq id }) {
+                it[Users.passwordHash] = passwordHash
+            }
+        }
+    }
 }

@@ -98,8 +98,10 @@ jobs:
       env:
         OPENSHIFT_API_URL: ${{ secrets.OPENSHIFT_API_URL }}
         OPENSHIFT_TOKEN: ${{ secrets.OPENSHIFT_TOKEN }}
+        OPENSHIFT_CA_CERT: ${{ secrets.OPENSHIFT_CA_CERT }}
       run: |
-        oc login $OPENSHIFT_API_URL --token=$OPENSHIFT_TOKEN --insecure-skip-tls-verify=true
+        echo "$OPENSHIFT_CA_CERT" > /tmp/ocp-ca.crt
+        oc login "$OPENSHIFT_API_URL" --token="$OPENSHIFT_TOKEN" --certificate-authority=/tmp/ocp-ca.crt
     - name: Set project to agile-26-ciunas-bennett
       run: |
         oc project agile-26-ciunas-bennett
@@ -107,8 +109,16 @@ jobs:
       run: |
         oc set env deployment/health-tracker-rest WEB_ORIGIN=https://ciunas-bennett.github.io,http://localhost:5173
     - name: Configure JWT signing secret
+      env:
+        JWT_SECRET: ${{ secrets.JWT_SECRET }}
       run: |
-        oc set env deployment/health-tracker-rest JWT_SECRET=${{ secrets.JWT_SECRET }}
+        # the key stays behind the OpenShift secret-access boundary: a literal
+        # Deployment env value would be readable by anyone who can read the
+        # Deployment object itself
+        oc create secret generic health-tracker-jwt \
+          --from-literal=JWT_SECRET="$JWT_SECRET" \
+          --dry-run=client -o yaml | oc apply -f -
+        oc set env deployment/health-tracker-rest --from=secret/health-tracker-jwt
     - name: Build and deploy the app to OpenShift
       run: |
         # OpenShift setup uses Source-to-Image (S2I)

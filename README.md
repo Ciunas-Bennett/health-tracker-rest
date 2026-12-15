@@ -55,12 +55,33 @@ GitHub Pages origin of the web frontend.
 ### Authentication
 
 The API issues HMAC-SHA256 JWTs (24h expiry) signed with `JWT_SECRET` —
-generate one with at least 32 characters, e.g.
-`openssl rand -base64 48`. When unset, a random secret is generated per start:
-fine for local development, but all tokens are invalidated on restart. The
-deploy pipeline sets it from a GitHub Actions secret on the OpenShift
-deployment. Passwords are stored as BCrypt hashes; user data endpoints require
-a valid `Authorization: Bearer <token>` header and are owner-scoped.
+generate one with at least 32 characters, e.g. `openssl rand -base64 48`.
+When unset, a random secret is generated per start: fine for local
+development, but all tokens are invalidated on restart. The deploy pipeline
+stores the secret in an OpenShift Secret referenced by the deployment.
+
+Passwords are stored as BCrypt hashes (8 characters minimum, 72 bytes maximum
+— BCrypt's own limit). User data endpoints require a valid
+`Authorization: Bearer <token>` header and are owner-scoped. Email addresses
+are unique at the database level; constraint conflicts surface as 409
+responses on registration and profile updates.
+
+Accounts that predate authentication have no password and cannot log in.
+`POST /api/auth/enroll` sets a password for such an account, preserving its
+id and activities. It claims the account for whoever first presents its
+email — an accepted trade-off for this deployment, since emails were publicly
+listed before authentication existed.
+
+**Existing PostgreSQL databases:** the app creates missing tables and columns
+on startup (additive only), which requires a role with DDL rights; a failed
+migration aborts startup so a broken rollout is caught before traffic routes.
+The unique email index is created with the table on fresh databases; for an
+existing table, create it once after resolving any duplicates:
+
+```sql
+SELECT email, COUNT(*) FROM users GROUP BY email HAVING COUNT(*) > 1;
+CREATE UNIQUE INDEX IF NOT EXISTS uq_users_email ON users(email);
+```
 
 ## API documentation
 
