@@ -9,7 +9,8 @@ import org.jetbrains.exposed.sql.ResultRow
 fun mapToUser(it: ResultRow) = User(
     id = it[Users.id],
     name = it[Users.name],
-    email = it[Users.email]
+    email = it[Users.email],
+    passwordHash = it[Users.passwordHash]
 )
 fun mapToActivity(it: ResultRow) = Activity(
     id = it[Activities.id],

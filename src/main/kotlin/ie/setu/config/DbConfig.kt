@@ -33,10 +33,6 @@ class DbConfig {
                     user = pgUser,
                     password = pgPassword
                 )
-                transaction {
-                    SchemaUtils.create(Users)
-                    SchemaUtils.create(Activities)
-                }
             } else {
                 logger.info { "Using remote PostgreSQL instance." }
                 // JDBC connection string format
@@ -48,6 +44,12 @@ class DbConfig {
                     user = pgUser,
                     password = pgPassword
                 )
+            }
+
+            // Additive-only schema migration: creates missing tables and
+            // columns (e.g. users.password_hash) without touching existing data.
+            transaction {
+                SchemaUtils.createMissingTablesAndColumns(Users, Activities)
             }
 
             transaction {
