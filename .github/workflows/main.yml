@@ -106,6 +106,9 @@ jobs:
     - name: Configure CORS web origin
       run: |
         oc set env deployment/health-tracker-rest WEB_ORIGIN=https://ciunas-bennett.github.io,http://localhost:5173
+    - name: Configure JWT signing secret
+      run: |
+        oc set env deployment/health-tracker-rest JWT_SECRET=${{ secrets.JWT_SECRET }}
     - name: Build and deploy the app to OpenShift
       run: |
         # OpenShift setup uses Source-to-Image (S2I)
