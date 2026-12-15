@@ -112,13 +112,10 @@ class GoalControllerTest {
         @Test
         fun `add a goal with an active period returns status ACTIVE`() {
             val testUser = registerTestUser(origin)
-            val now = java.time.Instant.now().toString()
+            val started = java.time.Instant.now().minusSeconds(86400).toString() // yesterday
+            val ended = java.time.Instant.now().plusSeconds(86400 * 30).toString() // 30 days out
 
-            val response = addGoal(
-                testUser.token,
-                started = "2026-12-01T00:00:00Z",
-                ended = "2027-01-31T00:00:00Z"
-            )
+            val response = addGoal(testUser.token, started = started, ended = ended)
             assertEquals(201, response.status)
             assertEquals(GoalPeriod.ACTIVE.name, response.body.`object`.getString("status"))
 
@@ -128,12 +125,10 @@ class GoalControllerTest {
         @Test
         fun `add a goal with a future start returns status UPCOMING`() {
             val testUser = registerTestUser(origin)
+            val started = java.time.Instant.now().plusSeconds(86400 * 30).toString() // 30 days out
+            val ended = java.time.Instant.now().plusSeconds(86400 * 60).toString() // 60 days out
 
-            val response = addGoal(
-                testUser.token,
-                started = "2027-01-01T00:00:00Z",
-                ended = "2027-02-01T00:00:00Z"
-            )
+            val response = addGoal(testUser.token, started = started, ended = ended)
             assertEquals(201, response.status)
             assertEquals(GoalPeriod.UPCOMING.name, response.body.`object`.getString("status"))
 

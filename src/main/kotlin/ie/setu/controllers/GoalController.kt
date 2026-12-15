@@ -76,7 +76,13 @@ class GoalController(private val goalDAO: GoalDAO = GoalDAO()) {
         ]
     )
     fun getGoalByGoalId(ctx: Context) {
-        val goal = goalDAO.findByGoalId(ctx.pathParam("goal-id").toInt())
+        val goalId = ctx.pathParam("goal-id").toIntOrNull()
+        if (goalId == null) {
+            ctx.status(HttpStatus.BAD_REQUEST)
+                .json(mapOf("message" to "The goal id must be a number"))
+            return
+        }
+        val goal = goalDAO.findByGoalId(goalId)
         when {
             goal == null -> ctx.status(HttpStatus.NOT_FOUND)
             goal.userId != ctx.currentUser.id ->
@@ -169,7 +175,12 @@ class GoalController(private val goalDAO: GoalDAO = GoalDAO()) {
         ]
     )
     fun updateGoal(ctx: Context) {
-        val goalId = ctx.pathParam("goal-id").toInt()
+        val goalId = ctx.pathParam("goal-id").toIntOrNull()
+        if (goalId == null) {
+            ctx.status(HttpStatus.BAD_REQUEST)
+                .json(mapOf("message" to "The goal id must be a number"))
+            return
+        }
         val existing = goalDAO.findByGoalId(goalId)
         when {
             existing == null -> ctx.status(HttpStatus.NOT_FOUND)
@@ -222,7 +233,13 @@ class GoalController(private val goalDAO: GoalDAO = GoalDAO()) {
         ]
     )
     fun deleteGoal(ctx: Context) {
-        val goal = goalDAO.findByGoalId(ctx.pathParam("goal-id").toInt())
+        val goalId = ctx.pathParam("goal-id").toIntOrNull()
+        if (goalId == null) {
+            ctx.status(HttpStatus.BAD_REQUEST)
+                .json(mapOf("message" to "The goal id must be a number"))
+            return
+        }
+        val goal = goalDAO.findByGoalId(goalId)
         when {
             goal == null -> ctx.status(HttpStatus.NOT_FOUND)
             goal.userId != ctx.currentUser.id ->
