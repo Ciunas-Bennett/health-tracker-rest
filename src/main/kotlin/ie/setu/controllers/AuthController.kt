@@ -10,6 +10,7 @@ import ie.setu.domain.User
 import ie.setu.domain.repository.UserDAO
 import ie.setu.utils.isIntegrityConstraintViolation
 import ie.setu.utils.jsonToObject
+import ie.setu.utils.parseJsonBody
 import io.github.oshai.kotlinlogging.KotlinLogging
 import io.javalin.http.Context
 import io.javalin.http.HttpStatus
@@ -37,20 +38,7 @@ class AuthController(
 ) {
 
     /** Parses the JSON body, answering 400 on malformed input or a JSON null body. */
-    private inline fun <reified T : Any> parseBody(ctx: Context): T? {
-        if (ctx.body().trim() == "null") {
-            // a JSON null body deserializes to null instead of throwing
-            ctx.status(HttpStatus.BAD_REQUEST).json(mapOf("message" to "Invalid request body"))
-            return null
-        }
-        return try {
-            jsonToObject<T>(ctx.body())
-        } catch (e: JacksonException) {
-            logger.debug(e) { "Rejecting a malformed request body" }
-            ctx.status(HttpStatus.BAD_REQUEST).json(mapOf("message" to "Invalid request body"))
-            null
-        }
-    }
+    private inline fun <reified T : Any> parseBody(ctx: Context): T? = ctx.parseJsonBody<T>()
 
     /** @return a rejection message when the password is unacceptable, else null. */
     private fun passwordRejection(password: String): String? = when {

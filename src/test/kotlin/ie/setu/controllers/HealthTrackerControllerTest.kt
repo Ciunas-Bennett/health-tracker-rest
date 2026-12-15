@@ -6,12 +6,11 @@ import ie.setu.domain.User
 import ie.setu.domain.db.Activities
 import ie.setu.domain.db.Goals
 import ie.setu.domain.db.Users
-import ie.setu.helpers.AuthApi
 import ie.setu.helpers.ServerContainer
 import ie.setu.helpers.TEST_JWT_SECRET
-import ie.setu.helpers.VALID_NAME
-import ie.setu.helpers.VALID_PASSWORD
+import ie.setu.helpers.TestUser
 import ie.setu.helpers.activities
+import ie.setu.helpers.registerTestUser
 import ie.setu.domain.repository.UserDAO
 import ie.setu.utils.jsonObjectMapper
 import ie.setu.utils.jsonToObject
@@ -28,7 +27,6 @@ import org.junit.jupiter.api.Nested
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.TestInstance
 import kong.unirest.core.Unirest
-import java.util.concurrent.atomic.AtomicInteger
 
 @TestInstance(TestInstance.Lifecycle.PER_CLASS)
 class HealthTrackerControllerTest {
@@ -36,12 +34,7 @@ class HealthTrackerControllerTest {
     private val app = ServerContainer.instance
     private val origin = "http://localhost:" + app.port()
 
-    /** A registered, logged-in user together with their bearer token. */
-    private data class TestUser(val user: User, val token: String)
-
     companion object {
-        private val userCounter = AtomicInteger()
-
         @BeforeAll
         @JvmStatic
         fun setupInMemoryDatabase() {
@@ -58,20 +51,13 @@ class HealthTrackerControllerTest {
         }
     }
 
-    /** Registers and logs in a fresh user with a unique email. */
-    private fun registerTestUser(name: String = VALID_NAME): TestUser {
-        val email = "user-${userCounter.incrementAndGet()}@test.com"
-        val (user, token) = AuthApi.registerAndLogin(origin, name, email, VALID_PASSWORD)
-        return TestUser(user, token)
-    }
-
     @Nested
     inner class ReadUsers {
 
         @Test
         fun `GET all users returns only the authenticated user`() {
-            val testUser = registerTestUser()
-            registerTestUser(name = "Another User")
+            val testUser = registerTestUser(origin)
+            registerTestUser(origin, name = "Another User")
 
             val response = retrieveAllUsers(testUser.token)
 
@@ -83,7 +69,7 @@ class HealthTrackerControllerTest {
 
         @Test
         fun `GET user by id when it is your own id returns a 200 response`() {
-            val testUser = registerTestUser()
+            val testUser = registerTestUser(origin)
 
             val retrieveResponse = retrieveUserById(testUser.user.id, testUser.token)
 
@@ -94,23 +80,23 @@ class HealthTrackerControllerTest {
 
         @Test
         fun `GET user by id belonging to another user returns a 403 response`() {
-            val testUser = registerTestUser()
-            val other = registerTestUser(name = "Other User")
+            val testUser = registerTestUser(origin)
+            val other = registerTestUser(origin, name = "Other User")
 
             assertEquals(403, retrieveUserById(other.user.id, testUser.token).status)
         }
 
         @Test
         fun `GET user by email when it is your own email returns a 200 response`() {
-            val testUser = registerTestUser()
+            val testUser = registerTestUser(origin)
 
             assertEquals(200, retrieveUserByEmail(testUser.user.email, testUser.token).status)
         }
 
         @Test
         fun `GET user by email belonging to another user returns a 403 response`() {
-            val testUser = registerTestUser()
-            val other = registerTestUser(name = "Other User")
+            val testUser = registerTestUser(origin)
+            val other = registerTestUser(origin, name = "Other User")
 
             assertEquals(403, retrieveUserByEmail(other.user.email, testUser.token).status)
         }
@@ -121,7 +107,7 @@ class HealthTrackerControllerTest {
 
         @Test
         fun `updating your own user returns a 204 response and persists the change`() {
-            val testUser = registerTestUser()
+            val testUser = registerTestUser(origin)
             val updatedName = "Updated Name"
             val updatedEmail = "updated-${testUser.user.id}@test.com"
 
@@ -136,16 +122,16 @@ class HealthTrackerControllerTest {
 
         @Test
         fun `updating another user's id returns a 403 response`() {
-            val testUser = registerTestUser()
-            val other = registerTestUser(name = "Other User")
+            val testUser = registerTestUser(origin)
+            val other = registerTestUser(origin, name = "Other User")
 
             assertEquals(403, updateUser(other.user.id, "X", "x@x.ie", testUser.token).status)
         }
 
         @Test
         fun `updating your email to one already in use returns a 409 response`() {
-            val testUser = registerTestUser()
-            val other = registerTestUser(name = "Other User")
+            val testUser = registerTestUser(origin)
+            val other = registerTestUser(origin, name = "Other User")
 
             // try to take the other user's email - the unique index rejects it
             assertEquals(409, updateUser(testUser.user.id, "X", other.user.email, testUser.token).status)
@@ -159,7 +145,7 @@ class HealthTrackerControllerTest {
 
         @Test
         fun `deleting your own user returns a 204 response and invalidates the token`() {
-            val testUser = registerTestUser()
+            val testUser = registerTestUser(origin)
 
             assertEquals(204, deleteUser(testUser.user.id, testUser.token).status)
 
@@ -169,8 +155,8 @@ class HealthTrackerControllerTest {
 
         @Test
         fun `deleting another user's id returns a 403 response`() {
-            val testUser = registerTestUser()
-            val other = registerTestUser(name = "Other User")
+            val testUser = registerTestUser(origin)
+            val other = registerTestUser(origin, name = "Other User")
 
             assertEquals(403, deleteUser(other.user.id, testUser.token).status)
             // the other user is untouched
@@ -183,7 +169,7 @@ class HealthTrackerControllerTest {
 
         @Test
         fun `add an activity returns 201 and assigns it to the authenticated user`() {
-            val testUser = registerTestUser()
+            val testUser = registerTestUser(origin)
 
             val addResponse = addActivityForUser(activities[0], testUser.user.id, testUser.token)
             assertEquals(201, addResponse.status)
@@ -199,7 +185,7 @@ class HealthTrackerControllerTest {
 
         @Test
         fun `an activity payload naming another user is still assigned to the authenticated user`() {
-            val testUser = registerTestUser()
+            val testUser = registerTestUser(origin)
 
             val addResponse = addActivityForUser(activities[0], testUser.user.id + 1000, testUser.token)
             assertEquals(201, addResponse.status)
@@ -216,8 +202,8 @@ class HealthTrackerControllerTest {
 
         @Test
         fun `GET all activities returns only the authenticated user's activities`() {
-            val testUser = registerTestUser()
-            val other = registerTestUser(name = "Other User")
+            val testUser = registerTestUser(origin)
+            val other = registerTestUser(origin, name = "Other User")
             val ownActivity = addActivityForSelf(testUser)
             addActivityForSelf(other)
 
@@ -233,14 +219,14 @@ class HealthTrackerControllerTest {
 
         @Test
         fun `GET activity by id when it does not exist returns a 404 response`() {
-            val testUser = registerTestUser()
+            val testUser = registerTestUser(origin)
             assertEquals(404, retrieveActivityById(Integer.MIN_VALUE, testUser.token).status)
         }
 
         @Test
         fun `GET activity by id belonging to another user returns a 403 response`() {
-            val testUser = registerTestUser()
-            val other = registerTestUser(name = "Other User")
+            val testUser = registerTestUser(origin)
+            val other = registerTestUser(origin, name = "Other User")
             val otherActivity = addActivityForSelf(other)
 
             assertEquals(403, retrieveActivityById(otherActivity.id, testUser.token).status)
@@ -248,13 +234,13 @@ class HealthTrackerControllerTest {
 
         @Test
         fun `GET activities by user id when the user has no activities returns a 404 response`() {
-            val testUser = registerTestUser()
+            val testUser = registerTestUser(origin)
             assertEquals(404, retrieveActivitiesByUserId(testUser.user.id, testUser.token).status)
         }
 
         @Test
         fun `GET activities by user id for your own id returns a 200 response with your activities`() {
-            val testUser = registerTestUser()
+            val testUser = registerTestUser(origin)
             val activity1 = addActivityForSelf(testUser)
             val activity2 = addActivityForSelf(testUser)
 
@@ -269,8 +255,8 @@ class HealthTrackerControllerTest {
 
         @Test
         fun `GET activities by user id for another user returns a 403 response`() {
-            val testUser = registerTestUser()
-            val other = registerTestUser(name = "Other User")
+            val testUser = registerTestUser(origin)
+            val other = registerTestUser(origin, name = "Other User")
 
             assertEquals(403, retrieveActivitiesByUserId(other.user.id, testUser.token).status)
         }
@@ -281,7 +267,7 @@ class HealthTrackerControllerTest {
 
         @Test
         fun `updating your own activity returns a 204 response and persists the change`() {
-            val testUser = registerTestUser()
+            val testUser = registerTestUser(origin)
             val addedActivity = addActivityForSelf(testUser)
 
             val updatedDescription = "Updated Description"
@@ -309,7 +295,7 @@ class HealthTrackerControllerTest {
 
         @Test
         fun `updating an activity that doesn't exist returns a 404 response`() {
-            val testUser = registerTestUser()
+            val testUser = registerTestUser(origin)
             val nonExistentActivity = Activity(
                 id = -1,
                 description = "Updated Description",
@@ -323,8 +309,8 @@ class HealthTrackerControllerTest {
 
         @Test
         fun `updating another user's activity returns a 403 response`() {
-            val testUser = registerTestUser()
-            val other = registerTestUser(name = "Other User")
+            val testUser = registerTestUser(origin)
+            val other = registerTestUser(origin, name = "Other User")
             val otherActivity = addActivityForSelf(other)
 
             val update = Activity(
@@ -344,13 +330,13 @@ class HealthTrackerControllerTest {
 
         @Test
         fun `deleting an activity by id when it doesn't exist returns a 404 response`() {
-            val testUser = registerTestUser()
+            val testUser = registerTestUser(origin)
             assertEquals(404, deleteActivityById(-1, testUser.token).status)
         }
 
         @Test
         fun `deleting your own activity returns a 204 response and then a 404`() {
-            val testUser = registerTestUser()
+            val testUser = registerTestUser(origin)
             val addedActivity = addActivityForSelf(testUser)
 
             assertEquals(204, deleteActivityById(addedActivity.id, testUser.token).status)
@@ -359,8 +345,8 @@ class HealthTrackerControllerTest {
 
         @Test
         fun `deleting another user's activity returns a 403 response`() {
-            val testUser = registerTestUser()
-            val other = registerTestUser(name = "Other User")
+            val testUser = registerTestUser(origin)
+            val other = registerTestUser(origin, name = "Other User")
             val otherActivity = addActivityForSelf(other)
 
             assertEquals(403, deleteActivityById(otherActivity.id, testUser.token).status)
@@ -368,7 +354,7 @@ class HealthTrackerControllerTest {
 
         @Test
         fun `deleting your activities by user id returns a 204 response`() {
-            val testUser = registerTestUser()
+            val testUser = registerTestUser(origin)
             addActivityForSelf(testUser)
             addActivityForSelf(testUser)
 
@@ -378,8 +364,8 @@ class HealthTrackerControllerTest {
 
         @Test
         fun `deleting activities by another user's id returns a 403 response`() {
-            val testUser = registerTestUser()
-            val other = registerTestUser(name = "Other User")
+            val testUser = registerTestUser(origin)
+            val other = registerTestUser(origin, name = "Other User")
 
             assertEquals(403, deleteActivitiesByUserId(other.user.id, testUser.token).status)
         }
@@ -403,7 +389,7 @@ class HealthTrackerControllerTest {
 
         @Test
         fun `GET users with an expired token returns a 401 response`() {
-            val testUser = registerTestUser()
+            val testUser = registerTestUser(origin)
             val expiredToken = JwtService(TEST_JWT_SECRET)
                 .generateToken(testUser.user, expiresInSeconds = -60)
 
