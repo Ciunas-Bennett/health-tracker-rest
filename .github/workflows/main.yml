@@ -94,6 +94,9 @@ jobs:
     - name: Set project to agile-26-ciunas-bennett
       run: |
         oc project agile-26-ciunas-bennett
+    - name: Configure CORS web origin
+      run: |
+        oc set env deployment/health-tracker-rest WEB_ORIGIN=https://ciunas-bennett.github.io,http://localhost:5173
     - name: Build and deploy the app to OpenShift
       run: |
         # OpenShift setup uses Source-to-Image (S2I)
