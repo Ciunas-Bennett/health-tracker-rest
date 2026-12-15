@@ -80,8 +80,11 @@ class ServerConfig(private val jwtSecret: String = jwtSecretFromEnv()) {
                     mapOf("status" to e.status, "message" to (e.message ?: "HTTP error"))
                 )
             }
-            config.routes.exception(Exception::class.java) { e, _ ->
-                e.printStackTrace()
+            config.routes.exception(Exception::class.java) { e, ctx ->
+                logger.error(e) { "Unhandled exception" }
+                ctx.status(HttpStatus.INTERNAL_SERVER_ERROR).json(
+                    mapOf("message" to "Internal server error")
+                )
             }
             config.routes.error(HttpStatus.NOT_FOUND) { ctx ->
                 ctx.json("404 - Not Found")

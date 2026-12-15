@@ -8,6 +8,7 @@ import ie.setu.auth.PasswordHasher
 import ie.setu.auth.RegisterRequest
 import ie.setu.domain.User
 import ie.setu.domain.repository.UserDAO
+import ie.setu.utils.isIntegrityConstraintViolation
 import ie.setu.utils.jsonToObject
 import io.github.oshai.kotlinlogging.KotlinLogging
 import io.javalin.http.Context
@@ -35,15 +36,21 @@ class AuthController(
     private val jwtService: JwtService
 ) {
 
-    /** Parses the JSON body, answering 400 on malformed input. */
-    private inline fun <reified T : Any> parseBody(ctx: Context): T? =
-        try {
+    /** Parses the JSON body, answering 400 on malformed input or a JSON null body. */
+    private inline fun <reified T : Any> parseBody(ctx: Context): T? {
+        if (ctx.body().trim() == "null") {
+            // a JSON null body deserializes to null instead of throwing
+            ctx.status(HttpStatus.BAD_REQUEST).json(mapOf("message" to "Invalid request body"))
+            return null
+        }
+        return try {
             jsonToObject<T>(ctx.body())
         } catch (e: JacksonException) {
             logger.debug(e) { "Rejecting a malformed request body" }
             ctx.status(HttpStatus.BAD_REQUEST).json(mapOf("message" to "Invalid request body"))
             null
         }
+    }
 
     /** @return a rejection message when the password is unacceptable, else null. */
     private fun passwordRejection(password: String): String? = when {
@@ -112,6 +119,10 @@ class AuthController(
         val userId = try {
             userDao.save(user)
         } catch (e: ExposedSQLException) {
+            if (!e.isIntegrityConstraintViolation()) {
+                // a genuine database failure is not a duplicate email
+                throw e
+            }
             logger.debug(e) { "The email uniqueness constraint rejected a registration" }
             null
         }
@@ -155,8 +166,6 @@ class AuthController(
         val rejection = when {
             user == null ->
                 HttpStatus.NOT_FOUND to "No account exists with that email"
-            user.passwordHash != null ->
-                HttpStatus.CONFLICT to "That account already has a password - log in instead"
             passwordProblem != null ->
                 HttpStatus.BAD_REQUEST to passwordProblem
             else -> null
@@ -166,11 +175,16 @@ class AuthController(
             return
         }
 
-        // claims the legacy account (id and activities preserved) for whoever
-        // first presents its email - see the README for the trust trade-off
+        // atomic claim: exactly one concurrent request can set this password,
+        // and only the request that changed the row receives a token
         val updated = user!!.copy(passwordHash = PasswordHasher.hash(request.password))
-        userDao.updatePasswordHash(updated.id, updated.passwordHash!!)
-        ctx.status(HttpStatus.OK).json(AuthResponse(jwtService.generateToken(updated), updated))
+        if (userDao.claimPasswordHash(updated.id, updated.passwordHash!!)) {
+            ctx.status(HttpStatus.OK).json(AuthResponse(jwtService.generateToken(updated), updated))
+        } else {
+            ctx.status(HttpStatus.CONFLICT).json(
+                mapOf("message" to "That account already has a password - log in instead")
+            )
+        }
     }
 
     @OpenApi(
