@@ -2,9 +2,9 @@ package ie.setu.controllers
 
 import com.fasterxml.jackson.module.kotlin.jacksonObjectMapper
 import com.fasterxml.jackson.module.kotlin.readValue
+import ie.setu.auth.currentUser
 import ie.setu.domain.User
 import ie.setu.domain.repository.UserDAO
-import ie.setu.utils.jsonToObject
 import io.javalin.http.Context
 import io.javalin.http.HttpStatus
 import io.javalin.openapi.HttpMethod
@@ -14,39 +14,39 @@ import io.javalin.openapi.OpenApiParam
 import io.javalin.openapi.OpenApiRequestBody
 import io.javalin.openapi.OpenApiResponse
 
+/**
+ * Handles the HTTP requests for the user endpoints.
+ *
+ * All endpoints are owner-scoped: the authenticated user may only read,
+ * update or delete their own details. User creation happens through
+ * POST /api/auth/register.
+ */
 class UserController(private val userDao: UserDAO = UserDAO()) {
 
     @OpenApi(
         path = "/api/users",
         methods = [HttpMethod.GET],
-        summary = "Get all users",
+        summary = "Get the authenticated user",
         operationId = "getAllUsers",
         tags = ["Users"],
         responses = [
             OpenApiResponse(
                 status = "200",
                 content = [OpenApiContent(from = Array<User>::class)],
-                description = "A list of the users in the app"
-            ),
-            OpenApiResponse(status = "404", description = "There are no users in the app")
+                description = "A single-element list containing the authenticated user"
+            )
         ]
     )
     fun getAllUsers(ctx: Context) {
-        val users = userDao.getAll()
-        if (users.size != 0) {
-            ctx.status(HttpStatus.OK)
-        }
-        else{
-            ctx.status(HttpStatus.NOT_FOUND)
-        }
-        ctx.json(users)
+        // owner-scoped: a user can only see their own details
+        ctx.status(HttpStatus.OK).json(listOf(ctx.currentUser))
     }
 
 
     @OpenApi(
         path = "/api/users/{user-id}",
         methods = [HttpMethod.GET],
-        summary = "Get a user by ID",
+        summary = "Get a user by ID (own details only)",
         operationId = "getUserByUserId",
         tags = ["Users"],
         pathParams = [OpenApiParam(name = "user-id", type = Int::class, required = true, description = "The user ID")],
@@ -56,13 +56,22 @@ class UserController(private val userDao: UserDAO = UserDAO()) {
                 content = [OpenApiContent(from = User::class)],
                 description = "The user with the specified ID"
             ),
+            OpenApiResponse(status = "403", description = "The user id is not the authenticated user's own"),
             OpenApiResponse(status = "404", description = "User not found")
         ]
     )
     fun getUserByUserId(ctx: Context) {
-        val user = userDao.findById(ctx.pathParam("user-id").toInt())
-        if (user != null) {
-            ctx.json(user)
+        val user = ctx.currentUser
+        val userId = ctx.pathParam("user-id").toInt()
+        if (userId != user.id) {
+            ctx.status(HttpStatus.FORBIDDEN).json(
+                mapOf("message" to "You can only access your own user details")
+            )
+            return
+        }
+        val found = userDao.findById(userId)
+        if (found != null) {
+            ctx.json(found)
             ctx.status(HttpStatus.OK)
         }
         else {
@@ -73,7 +82,7 @@ class UserController(private val userDao: UserDAO = UserDAO()) {
     @OpenApi(
         path = "/api/users/email/{email}",
         methods = [HttpMethod.GET],
-        summary = "Get a user by email",
+        summary = "Get a user by email (own details only)",
         operationId = "getUserByEmail",
         tags = ["Users"],
         pathParams = [
@@ -85,14 +94,22 @@ class UserController(private val userDao: UserDAO = UserDAO()) {
                 content = [OpenApiContent(from = User::class)],
                 description = "The user with the specified email"
             ),
+            OpenApiResponse(status = "403", description = "The email is not the authenticated user's own"),
             OpenApiResponse(status = "404", description = "User not found")
         ]
     )
     fun getUserByEmail(ctx: Context) {
+        val user = ctx.currentUser
         val email = ctx.pathParam("email")
-        val user = userDao.findByEmail(email)
-        if (user != null) {
-            ctx.json(user)
+        if (email != user.email) {
+            ctx.status(HttpStatus.FORBIDDEN).json(
+                mapOf("message" to "You can only access your own user details")
+            )
+            return
+        }
+        val found = userDao.findByEmail(email)
+        if (found != null) {
+            ctx.json(found)
             ctx.status(HttpStatus.OK)
         }
         else{
@@ -100,51 +117,28 @@ class UserController(private val userDao: UserDAO = UserDAO()) {
         }
     }
 
-
-    @OpenApi(
-        path = "/api/users",
-        methods = [HttpMethod.POST],
-        summary = "Add a user",
-        operationId = "addUser",
-        tags = ["Users"],
-        requestBody = OpenApiRequestBody(
-            content = [OpenApiContent(from = User::class)],
-            required = true,
-            description = "The user to add"
-        ),
-        responses = [
-            OpenApiResponse(
-                status = "201",
-                content = [OpenApiContent(from = User::class)],
-                description = "The user has been created"
-            )
-        ]
-    )
-    fun addUser(ctx: Context) {
-        val mapper = jacksonObjectMapper()
-        val user = mapper.readValue<User>(ctx.body())
-        val userId = userDao.save(user)
-        if (userId != null) {
-            user.id = userId
-            ctx.json(user)
-            ctx.status(HttpStatus.CREATED)
-        }
-    }
-
     @OpenApi(
         path = "/api/users/{user-id}",
         methods = [HttpMethod.DELETE],
-        summary = "Delete a user by ID",
+        summary = "Delete a user by ID (own account only)",
         operationId = "deleteUser",
         tags = ["Users"],
         pathParams = [OpenApiParam(name = "user-id", type = Int::class, required = true, description = "The user ID")],
         responses = [
             OpenApiResponse(status = "204", description = "The user has been deleted"),
+            OpenApiResponse(status = "403", description = "The user id is not the authenticated user's own"),
             OpenApiResponse(status = "404", description = "User not found")
         ]
     )
     fun deleteUser(ctx: Context) {
+        val user = ctx.currentUser
         val userId = ctx.pathParam("user-id").toInt()
+        if (userId != user.id) {
+            ctx.status(HttpStatus.FORBIDDEN).json(
+                mapOf("message" to "You can only delete your own account")
+            )
+            return
+        }
         if (userDao.delete(userId) != 0)
             ctx.status(HttpStatus.NO_CONTENT)
         else
@@ -154,7 +148,7 @@ class UserController(private val userDao: UserDAO = UserDAO()) {
     @OpenApi(
         path = "/api/users/{user-id}",
         methods = [HttpMethod.PATCH],
-        summary = "Update a user by ID",
+        summary = "Update a user by ID (own details only)",
         operationId = "updateUser",
         tags = ["Users"],
         pathParams = [OpenApiParam(name = "user-id", type = Int::class, required = true, description = "The user ID")],
@@ -165,11 +159,19 @@ class UserController(private val userDao: UserDAO = UserDAO()) {
         ),
         responses = [
             OpenApiResponse(status = "204", description = "The user has been updated"),
+            OpenApiResponse(status = "403", description = "The user id is not the authenticated user's own"),
             OpenApiResponse(status = "404", description = "User not found")
         ]
     )
     fun updateUser(ctx: Context) {
+        val user = ctx.currentUser
         val userId = ctx.pathParam("user-id").toInt()
+        if (userId != user.id) {
+            ctx.status(HttpStatus.FORBIDDEN).json(
+                mapOf("message" to "You can only update your own user details")
+            )
+            return
+        }
         val mapper = jacksonObjectMapper()
         val userUpdates = mapper.readValue<User>(ctx.body())
         if (userDao.update(userId, userUpdates) != 0)
