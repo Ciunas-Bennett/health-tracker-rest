@@ -4,6 +4,7 @@ import ie.setu.auth.JwtService
 import ie.setu.domain.Activity
 import ie.setu.domain.User
 import ie.setu.domain.db.Activities
+import ie.setu.domain.db.Goals
 import ie.setu.domain.db.Users
 import ie.setu.helpers.AuthApi
 import ie.setu.helpers.ServerContainer
@@ -52,7 +53,7 @@ class HealthTrackerControllerTest {
             )
             transaction {
                 // idempotent: other test classes may have created the schema already
-                SchemaUtils.createMissingTablesAndColumns(Users, Activities)
+                SchemaUtils.createMissingTablesAndColumns(Users, Activities, Goals)
             }
         }
     }

@@ -1,6 +1,7 @@
 package ie.setu.helpers
 
 import ie.setu.domain.db.Activities
+import ie.setu.domain.db.Goals
 import ie.setu.domain.db.Users
 import org.jetbrains.exposed.sql.Database
 import org.jetbrains.exposed.sql.SchemaUtils
@@ -24,7 +25,7 @@ object TestDB {
                 password = ""
             )
             transaction {
-                SchemaUtils.create(Users, Activities)
+                SchemaUtils.create(Users, Activities, Goals)
             }
         } else {
             // another test class may have connected to a different database since
