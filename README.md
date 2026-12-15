@@ -52,6 +52,16 @@ comma-separated list of allowed origins (scheme included) and defaults to the
 Vite dev server, `http://localhost:5173`. The deploy pipeline sets it to the
 GitHub Pages origin of the web frontend.
 
+### Authentication
+
+The API issues HMAC-SHA256 JWTs (24h expiry) signed with `JWT_SECRET` —
+generate one with at least 32 characters, e.g.
+`openssl rand -base64 48`. When unset, a random secret is generated per start:
+fine for local development, but all tokens are invalidated on restart. The
+deploy pipeline sets it from a GitHub Actions secret on the OpenShift
+deployment. Passwords are stored as BCrypt hashes; user data endpoints require
+a valid `Authorization: Bearer <token>` header and are owner-scoped.
+
 ## API documentation
 
 With the service running:
