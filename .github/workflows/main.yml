@@ -126,7 +126,7 @@ jobs:
         # so an authenticated and an unauthenticated build are never both
         # reachable at once
         oc patch deployment health-tracker-rest \
-          -p '{"spec":{"strategy":{"type":"Recreate"}}}'
+          -p '{"spec":{"strategy":{"type":"Recreate","rollingUpdate":null}}}'
     - name: Build and deploy the app to OpenShift
       run: |
         # OpenShift setup uses Source-to-Image (S2I)
