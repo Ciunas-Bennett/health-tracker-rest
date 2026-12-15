@@ -4,6 +4,7 @@ import ie.setu.auth.ApiRole
 import ie.setu.auth.JwtService
 import ie.setu.controllers.ActivityController
 import ie.setu.controllers.AuthController
+import ie.setu.controllers.GoalController
 import ie.setu.controllers.UserController
 import ie.setu.domain.User
 import ie.setu.domain.repository.UserDAO
@@ -46,6 +47,7 @@ class ServerConfig(private val jwtSecret: String = jwtSecretFromEnv()) {
     private val jwtService = JwtService(jwtSecret)
     private val userController = UserController()
     private val activityController = ActivityController()
+    private val goalController = GoalController()
     private val authController = AuthController(userDAO, jwtService)
 
     private fun getRemoteAssignedPort(): Int {
@@ -181,16 +183,27 @@ class ServerConfig(private val jwtSecret: String = jwtSecretFromEnv()) {
             ApiRole.USER
         )
 
-        //ACTIVITIES - API CRUD (authenticated; owner-scoped in the controller)
-        config.routes.get("/api/activities", activityController::getAllActivities, ApiRole.USER)
-        config.routes.post("/api/activities", activityController::addActivity, ApiRole.USER)
-        config.routes.get("/api/activities/{activity-id}", activityController::getActivitiesByActivityId, ApiRole.USER)
-        config.routes.delete(
-            "/api/activities/{activity-id}",
-            activityController::deleteActivityByActivityId,
-            ApiRole.USER
-        )
-        config.routes.patch("/api/activities/{activity-id}", activityController::updateActivity, ApiRole.USER)
+                //ACTIVITIES - API CRUD (authenticated; owner-scoped in the controller)
+                config.routes.get("/api/activities", activityController::getAllActivities, ApiRole.USER)
+                config.routes.post("/api/activities", activityController::addActivity, ApiRole.USER)
+                        config.routes.get(
+                            "/api/activities/{activity-id}",
+                            activityController::getActivitiesByActivityId,
+                            ApiRole.USER
+                        )
+                        config.routes.delete(
+                            "/api/activities/{activity-id}",
+                            activityController::deleteActivityByActivityId,
+                            ApiRole.USER
+                        )
+                config.routes.patch("/api/activities/{activity-id}", activityController::updateActivity, ApiRole.USER)
+        
+                //GOALS - API CRUD (authenticated; owner-scoped in the controller)
+                config.routes.get("/api/goals", goalController::getGoals, ApiRole.USER)
+                config.routes.post("/api/goals", goalController::addGoal, ApiRole.USER)
+                config.routes.get("/api/goals/{goal-id}", goalController::getGoalByGoalId, ApiRole.USER)
+                config.routes.patch("/api/goals/{goal-id}", goalController::updateGoal, ApiRole.USER)
+                config.routes.delete("/api/goals/{goal-id}", goalController::deleteGoal, ApiRole.USER)
 
         // Service info landing replacing the removed Vue home page
         config.routes.get("/") { ctx ->
