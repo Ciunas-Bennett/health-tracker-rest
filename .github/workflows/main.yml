@@ -4,6 +4,9 @@ on:
   push:
     branches:
       - main
+  pull_request:
+    branches:
+      - main
 
 jobs:
   build:
@@ -75,6 +78,8 @@ jobs:
   deploy:
     name: Deploy to OpenShift
     needs: test
+    # deploys are for merges to main only — PR runs stop after build/docs/test
+    if: github.ref == 'refs/heads/main' && github.event_name == 'push'
     runs-on: ubuntu-latest
 
     steps:
