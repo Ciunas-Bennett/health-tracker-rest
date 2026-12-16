@@ -43,6 +43,8 @@ object SvgSanitiser {
         "font-weight", "id"
     )
 
+    private val GRAPHICS_ELEMENTS = setOf("circle", "rect", "polygon", "path", "text")
+
     /** Gradient and clip references (`url(#id)`) only work while the id survives. */
     private val ID_PATTERN = Regex("[A-Za-z_][A-Za-z0-9_-]{0,40}")
 
@@ -73,8 +75,12 @@ object SvgSanitiser {
         }
     }
 
-    /** A blank `<svg> </svg>` has child nodes but nothing to draw, so it is no badge. */
-    private fun hasGraphicalContent(root: Element): Boolean = root.getElementsByTagName("*").length > 0
+    /**
+     * A badge has to draw something: a blank `<svg> </svg>` has child nodes and
+     * a `<defs>` tree has elements, but neither is artwork.
+     */
+    private fun hasGraphicalContent(root: Element): Boolean =
+        GRAPHICS_ELEMENTS.any { root.getElementsByTagName(it).length > 0 }
 
     private fun stripAttributes(element: Element) {
         val attributes = element.attributes

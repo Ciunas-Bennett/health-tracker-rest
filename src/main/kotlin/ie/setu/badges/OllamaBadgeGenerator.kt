@@ -52,7 +52,12 @@ class OllamaBadgeGenerator(
      * timeout covers the body too.
      */
     override fun generate(streakDays: Int): GeneratedBadge? {
-        val exchange = client.sendAsync(request(streakDays), HttpResponse.BodyHandlers.ofString())
+        val exchange = try {
+            client.sendAsync(request(streakDays), HttpResponse.BodyHandlers.ofString())
+        } catch (e: IllegalArgumentException) {
+            logger.warn(e) { "OLLAMA_URL is not a valid URL; the template badge will be used" }
+            return null
+        }
         return try {
             val response = exchange.get(timeout.toMillis(), TimeUnit.MILLISECONDS)
             if (response.statusCode() == HTTP_OK) parse(response.body()) else logAndSkip(response.statusCode())

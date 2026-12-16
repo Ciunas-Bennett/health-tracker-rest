@@ -95,10 +95,12 @@ class HealthTrackerE2EIT {
         val deadline = System.currentTimeMillis() + BADGE_TIMEOUT.toMillis()
         while (System.currentTimeMillis() < deadline) {
             browser.navigate().refresh()
+            // refresh() returns before the SPA has mounted or fetched, so the
+            // page gets time to settle before the check decides to try again
+            Thread.sleep(REFRESH_MILLIS)
             if (browser.findElements(By.cssSelector(".badge-art svg")).isNotEmpty()) {
                 return
             }
-            Thread.sleep(REFRESH_MILLIS)
         }
         throw AssertionError("no badge artwork appeared within $BADGE_TIMEOUT")
     }
