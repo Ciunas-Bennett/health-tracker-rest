@@ -79,11 +79,19 @@ object TimelineBuilder {
         val requiredPerDay = goal.target / totalDays
         val today = now.toLocalDate()
 
-        val achievedByDate = activities
-            .filter { !it.started.isBefore(goal.started) && !it.started.isAfter(goal.ended) }
-            .groupBy { it.started.toLocalDate() }
+        // inside the goal period, and never after "now" - not even later today
+        val eligible = activities.filter {
+            !it.started.isBefore(goal.started) &&
+                !it.started.isAfter(goal.ended) &&
+                !it.started.isAfter(now)
+        }
+        val achievedByDate = eligible.groupBy { it.started.toLocalDate() }
 
-        var achieved = 0.0
+        // achievements before a clipped window still count toward the total
+        var achieved = achievedFor(
+            goal.measure,
+            eligible.filter { it.started.toLocalDate().isBefore(start) }
+        )
         var dayIndex = 0
         val points = mutableListOf<GoalTimelinePoint>()
         var day = start
