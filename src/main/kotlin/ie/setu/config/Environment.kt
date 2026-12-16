@@ -5,6 +5,8 @@ import java.util.UUID
 
 private const val DEFAULT_PORT = 8080
 private const val DEFAULT_WEB_ORIGIN = "http://localhost:5173"
+private const val DEFAULT_OLLAMA_URL = "http://localhost:11434"
+private const val DEFAULT_OLLAMA_MODEL = "qwen2.5:1.5b"
 private const val LOCAL_DATABASE_URL = "jdbc:h2:mem:test;DB_CLOSE_DELAY=-1"
 private const val LOCAL_DATABASE_DRIVER = "org.h2.Driver"
 private const val POSTGRES_DRIVER = "org.postgresql.Driver"
@@ -74,3 +76,12 @@ fun dataSourceFor(rawHost: String, port: String, database: String): DataSourceSp
             driver = POSTGRES_DRIVER
         )
     }
+
+/**
+ * Where Ollama runs. Local development talks to a local instance; the
+ * deployment points this at the in-cluster Service (`http://ollama:11434`).
+ */
+fun ollamaUrlFrom(rawUrl: String?): String = (rawUrl ?: DEFAULT_OLLAMA_URL).trimEnd('/')
+
+/** The model used to generate badges; the smaller one answers faster but reads worse. */
+fun ollamaModelFrom(rawModel: String?): String = rawModel ?: DEFAULT_OLLAMA_MODEL

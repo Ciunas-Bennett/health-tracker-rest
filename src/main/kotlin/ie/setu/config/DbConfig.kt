@@ -1,6 +1,7 @@
 package ie.setu.config
 
 import ie.setu.domain.db.Activities
+import ie.setu.domain.db.Badges
 import ie.setu.domain.db.Goals
 import ie.setu.domain.db.Users
 import io.github.oshai.kotlinlogging.KotlinLogging
@@ -41,7 +42,7 @@ class DbConfig {
             // Additive-only schema migration: creates missing tables and
             // columns (e.g. users.password_hash) without touching existing data.
             transaction {
-                SchemaUtils.createMissingTablesAndColumns(Users, Activities, Goals)
+                SchemaUtils.createMissingTablesAndColumns(Users, Activities, Goals, Badges)
             }
 
             transaction {

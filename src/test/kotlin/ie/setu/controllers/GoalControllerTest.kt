@@ -3,6 +3,7 @@ package ie.setu.controllers
 import ie.setu.domain.GoalMeasure
 import ie.setu.domain.GoalPeriod
 import ie.setu.domain.db.Activities
+import ie.setu.domain.db.Badges
 import ie.setu.domain.db.Goals
 import ie.setu.domain.db.Users
 import ie.setu.helpers.ServerContainer
@@ -41,7 +42,7 @@ class GoalControllerTest {
             )
             transaction {
                 // idempotent: other test classes may have created the schema already
-                SchemaUtils.createMissingTablesAndColumns(Users, Activities, Goals)
+                SchemaUtils.createMissingTablesAndColumns(Users, Activities, Goals, Badges)
             }
         }
     }

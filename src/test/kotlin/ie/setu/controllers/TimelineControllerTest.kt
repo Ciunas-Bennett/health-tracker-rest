@@ -1,6 +1,7 @@
 package ie.setu.controllers
 
 import ie.setu.domain.db.Activities
+import ie.setu.domain.db.Badges
 import ie.setu.domain.db.Goals
 import ie.setu.domain.db.Users
 import ie.setu.helpers.ServerContainer
@@ -35,7 +36,7 @@ class TimelineControllerTest {
                 password = ""
             )
             transaction {
-                SchemaUtils.createMissingTablesAndColumns(Users, Activities, Goals)
+                SchemaUtils.createMissingTablesAndColumns(Users, Activities, Goals, Badges)
             }
         }
     }

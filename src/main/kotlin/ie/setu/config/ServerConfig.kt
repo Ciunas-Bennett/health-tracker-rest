@@ -2,6 +2,7 @@ package ie.setu.config
 
 import ie.setu.auth.ApiRole
 import ie.setu.auth.JwtService
+import ie.setu.badges.BadgeService
 import ie.setu.controllers.ActivityController
 import ie.setu.controllers.AuthController
 import ie.setu.controllers.GoalController
@@ -28,8 +29,11 @@ class ServerConfig(private val jwtSecret: String = jwtSecretFrom(System.getenv("
 
     private val userDAO = UserDAO()
     private val jwtService = JwtService(jwtSecret)
+    // one shared instance: the background queue for badge generation is a
+    // single thread, and two of them would compete for the same CPUs
+    private val badgeService = BadgeService()
     private val userController = UserController()
-    private val activityController = ActivityController()
+    private val activityController = ActivityController(badgeService = badgeService)
     private val goalController = GoalController()
     private val timelineController = TimelineController()
     private val authController = AuthController(userDAO, jwtService)
@@ -154,6 +158,7 @@ class ServerConfig(private val jwtSecret: String = jwtSecretFrom(System.getenv("
             activityController::deleteActivitiesByUserId,
             ApiRole.USER
         )
+        config.routes.get("/api/users/{user-id}/badges", userController::getUserBadges, ApiRole.USER)
 
         //ACTIVITIES - API CRUD (authenticated; owner-scoped in the controller)
         config.routes.get("/api/activities", activityController::getAllActivities, ApiRole.USER)
