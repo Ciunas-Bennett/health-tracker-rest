@@ -93,6 +93,44 @@ With the service running:
 
 The root path (`/`) returns a JSON service-info payload linking to the documentation.
 
+## Badges (the AI feature)
+
+Logging an activity on consecutive days builds a streak, and reaching 3, 5, 7,
+10, 14, 21, 30, 50 or 100 days earns a badge. The badge's title, description,
+colour and SVG artwork are generated on the spot by a small language model
+running in the cluster (Ollama, `qwen2.5:1.5b` on CPU), so the badges are made
+rather than hand-drawn.
+
+- `GET /api/users/{user-id}/badges` returns the badges earned, oldest milestone
+  first (own badges only).
+- The check runs in the background after `POST /api/activities`: generating a
+  badge takes the model 10-30 seconds, and logging an activity never waits for
+  it, nor fails because of it.
+- The badge is stored once generated, so a badge costs one generation and the
+  badges page only reads rows.
+
+Configuration:
+
+| Variable | Default | Purpose |
+|---|---|---|
+| `OLLAMA_URL` | `http://localhost:11434` | the model server; the deployment sets `http://ollama:11434` |
+| `OLLAMA_MODEL` | `qwen2.5:1.5b` | the model to generate with |
+
+`k8s/ollama.yaml` holds the model server's PVC, Deployment and Service, with the
+image pinned. The deploy pipeline applies it and sets `OLLAMA_URL` on the app.
+Pulling the model is a one-off per cluster (the weights live on the PVC):
+
+```bash
+oc exec deployment/ollama -- ollama pull qwen2.5:1.5b
+```
+
+**Safety.** The artwork is model output, so it is treated as untrusted input:
+`SvgSanitiser` keeps only an allow-list of SVG elements and attributes (no
+`<script>`, no `on*` handlers, no `<foreignObject>`, doctypes refused before
+parsing), and a badge that fails validation - or a model that is down, slow or
+answers nonsense - falls back to a built-in template badge. The model server is
+only reachable through its in-cluster Service; there is no public Route.
+
 ## Testing
 
 ```bash

@@ -145,6 +145,14 @@ jobs:
     - name: Set project to agile-26-ciunas-bennett
       run: |
         oc project agile-26-ciunas-bennett
+    - name: Ensure the Ollama model server is deployed
+      run: |
+        # badge artwork is generated in-cluster; applying the manifest is
+        # idempotent and keeps the deployed version equal to the pinned one
+        oc apply -f k8s/ollama.yaml
+    - name: Point the app at the in-cluster Ollama
+      run: |
+        oc set env deployment/health-tracker-rest OLLAMA_URL=http://ollama:11434
     - name: Configure CORS web origin
       run: |
         oc set env deployment/health-tracker-rest WEB_ORIGIN=https://ciunas-bennett.github.io,http://localhost:5173
