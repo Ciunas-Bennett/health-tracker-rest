@@ -1,6 +1,7 @@
 package ie.setu.controllers
 
 import ie.setu.auth.currentUser
+import ie.setu.badges.BadgeService
 import ie.setu.domain.Activity
 import ie.setu.domain.repository.ActivityDAO
 import ie.setu.utils.jsonToObject
@@ -21,7 +22,8 @@ import io.javalin.openapi.OpenApiResponse
  * activities are always assigned to the authenticated user.
  */
 class ActivityController(
-    private val activityDAO: ActivityDAO = ActivityDAO()
+    private val activityDAO: ActivityDAO = ActivityDAO(),
+    private val badgeService: BadgeService = BadgeService()
 ) {
     /**
      * Returns the authenticated user's activities.
@@ -174,6 +176,9 @@ class ActivityController(
             activity.id = activityId
             ctx.json(activity)
             ctx.status(HttpStatus.CREATED)
+            // the streak check runs in the background: a badge is a bonus and
+            // must never delay or fail the activity that earned it
+            badgeService.checkForNewBadges(activity.userId)
         }
     }
 

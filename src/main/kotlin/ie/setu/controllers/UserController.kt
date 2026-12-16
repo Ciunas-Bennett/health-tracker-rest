@@ -3,7 +3,9 @@ package ie.setu.controllers
 import com.fasterxml.jackson.module.kotlin.jacksonObjectMapper
 import com.fasterxml.jackson.module.kotlin.readValue
 import ie.setu.auth.currentUser
+import ie.setu.domain.Badge
 import ie.setu.domain.User
+import ie.setu.domain.repository.BadgeDAO
 import ie.setu.domain.repository.UserDAO
 import ie.setu.utils.isIntegrityConstraintViolation
 import io.github.oshai.kotlinlogging.KotlinLogging
@@ -26,7 +28,10 @@ private val logger = KotlinLogging.logger {}
  * update or delete their own details. User creation happens through
  * POST /api/auth/register.
  */
-class UserController(private val userDao: UserDAO = UserDAO()) {
+class UserController(
+    private val userDao: UserDAO = UserDAO(),
+    private val badgeDAO: BadgeDAO = BadgeDAO()
+) {
 
     @OpenApi(
         path = "/api/users",
@@ -194,6 +199,50 @@ class UserController(private val userDao: UserDAO = UserDAO()) {
             0 -> ctx.status(HttpStatus.NOT_FOUND)
             else -> ctx.status(HttpStatus.NO_CONTENT)
         }
+    }
+
+    /**
+     * Returns the badges the user has earned, oldest milestone first.
+     *
+     * Responds with 200 and the list (empty until a first milestone is
+     * reached), 400 when the id is not a number and 403 when the id is not the
+     * authenticated user's own.
+     */
+    @OpenApi(
+        path = "/api/users/{user-id}/badges",
+        methods = [HttpMethod.GET],
+        summary = "Get a user's earned badges (own badges only)",
+        operationId = "getUserBadges",
+        tags = ["Badges"],
+        pathParams = [
+            OpenApiParam(
+                name = "user-id",
+                type = Int::class,
+                required = true,
+                description = "The user ID"
+            )
+        ],
+        responses = [
+            OpenApiResponse(
+                status = "200",
+                content = [OpenApiContent(from = Array<Badge>::class)],
+                description = "The badges earned so far, oldest milestone first"
+            ),
+            OpenApiResponse(status = "400", description = "The user id is not a number"),
+            OpenApiResponse(status = "403", description = "The user id is not the authenticated user's own")
+        ]
+    )
+    fun getUserBadges(ctx: Context) {
+        val userId = ctx.pathParam("user-id").toIntOrNull()
+        if (userId == null) {
+            ctx.status(HttpStatus.BAD_REQUEST).json(mapOf("message" to "The user id must be a number"))
+            return
+        }
+        if (userId != ctx.currentUser.id) {
+            ctx.status(HttpStatus.FORBIDDEN).json(mapOf("message" to "You can only view your own badges"))
+            return
+        }
+        ctx.status(HttpStatus.OK).json(badgeDAO.findByUserId(userId))
     }
 
 }
