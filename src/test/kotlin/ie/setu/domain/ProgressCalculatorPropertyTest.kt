@@ -87,11 +87,22 @@ class ProgressCalculatorPropertyTest {
     }
 
     @Test
-    fun `a prediction exists exactly when there is a rate and something remaining`() = runBlocking<Unit> {
-        forAll(Arb.double(0.0, 100_000.0).filter { it.isFinite() }) { duration ->
-            val progress = ProgressCalculator.calculate(goal, listOf(activityAt(midGoal, duration)), now)
-            val shouldPredict = progress.currentRatePerDay > 0 && progress.remaining > 0
-            (progress.predictedCompletion != null) == shouldPredict
+    fun `a prediction exists exactly when there is a rate, something remaining and a sane horizon`() =
+        runBlocking<Unit> {
+            forAll(Arb.double(0.0, 100_000.0).filter { it.isFinite() }) { duration ->
+                val progress = ProgressCalculator.calculate(
+                    goal, listOf(activityAt(midGoal, duration)), now
+                )
+                val daysToTarget =
+                    if (progress.currentRatePerDay > 0) {
+                        progress.remaining / progress.currentRatePerDay
+                    } else {
+                        0.0
+                    }
+                val shouldPredict = progress.currentRatePerDay > 0 &&
+                    progress.remaining > 0 &&
+                    daysToTarget <= ProgressCalculator.MAX_PREDICTION_DAYS
+                (progress.predictedCompletion != null) == shouldPredict
+            }
         }
-    }
 }

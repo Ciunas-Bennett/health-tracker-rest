@@ -15,7 +15,9 @@ object ProgressCalculator {
 
     private const val MILLIS_PER_DAY = 24.0 * 60.0 * 60.0 * 1000.0
     private const val PERCENT = 100.0
-    private const val MAX_PREDICTION_DAYS = 36525.0 // 100 years - beyond that a projection is meaningless
+
+    /** Projections further out than this (100 years) are meaningless and not attempted. */
+    const val MAX_PREDICTION_DAYS = 36525.0
 
     fun calculate(goal: Goal, activities: List<Activity>, now: DateTime = DateTime.now()): GoalProgress {
         val period = periodFor(goal, now)
