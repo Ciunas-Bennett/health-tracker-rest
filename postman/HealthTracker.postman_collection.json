@@ -1,0 +1,594 @@
+{
+  "info": {
+    "name": "Health Tracker API",
+    "description": "Walks the whole API in the order a client uses it: register and log in, create a goal, log an activity against it, read the derived progress and the chart timelines, then clean up. Every run registers its own user, so the collection is safe to run repeatedly.\n\nRun it against a local server:\n\n    newman run postman/HealthTracker.postman_collection.json -e postman/HealthTracker.postman_environment.json\n\nor against the deployment by setting baseUrl in the environment.",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "auth": {
+    "type": "bearer",
+    "bearer": [
+      {
+        "key": "token",
+        "value": "{{token}}",
+        "type": "string"
+      }
+    ]
+  },
+  "event": [],
+  "item": [
+    {
+      "name": "Auth",
+      "item": [
+        {
+          "name": "Register a new user",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"name\": \"Postman Runner\",\n  \"email\": \"{{uniqueEmail}}\",\n  \"password\": \"{{password}}\"\n}"
+            },
+            "url": "{{baseUrl}}/api/auth/register"
+          },
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "// one throwaway user per iteration, so repeated runs never collide",
+                  "pm.environment.set('uniqueEmail', 'postman-' + Date.now() + '@example.com');"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('201 Created', () => pm.response.to.have.status(201));",
+                  "const user = pm.response.json();",
+                  "pm.test('the new user is returned without a password hash', () => {",
+                  "  pm.expect(user.email).to.eql(pm.environment.get('uniqueEmail'));",
+                  "  pm.expect(user).to.not.have.property('passwordHash');",
+                  "});",
+                  "pm.environment.set('userId', user.id);"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Log in",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"email\": \"{{uniqueEmail}}\",\n  \"password\": \"{{password}}\"\n}"
+            },
+            "url": "{{baseUrl}}/api/auth/login"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('200 OK', () => pm.response.to.have.status(200));",
+                  "const body = pm.response.json();",
+                  "pm.test('a token is issued for the registered user', () => {",
+                  "  pm.expect(body.token).to.be.a('string').and.not.empty;",
+                  "  pm.expect(body.user.id).to.eql(pm.environment.get('userId'));",
+                  "});",
+                  "pm.environment.set('token', body.token);"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Log in with the wrong password",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"email\": \"{{uniqueEmail}}\",\n  \"password\": \"definitely-not-it\"\n}"
+            },
+            "url": "{{baseUrl}}/api/auth/login"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('401 Unauthorized', () => pm.response.to.have.status(401));",
+                  "pm.test('the message does not reveal whether the email exists', () =>",
+                  "  pm.expect(pm.response.json().message).to.eql('Invalid email or password'));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Log out",
+          "request": {
+            "method": "POST",
+            "url": "{{baseUrl}}/api/auth/logout"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('200 OK', () => pm.response.to.have.status(200));",
+                  "pm.test('the client is told to discard the token', () =>",
+                  "  pm.expect(pm.response.json().message).to.include('discard'));"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "Goals",
+      "item": [
+        {
+          "name": "Create a goal",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"measure\": \"DURATION\",\n  \"target\": 300,\n  \"started\": \"{{goalStart}}\",\n  \"ended\": \"{{goalEnd}}\"\n}"
+            },
+            "url": "{{baseUrl}}/api/goals"
+          },
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const day = 24 * 60 * 60 * 1000;",
+                  "pm.environment.set('goalStart', new Date(Date.now() - day).toISOString());",
+                  "pm.environment.set('goalEnd', new Date(Date.now() + 7 * day).toISOString());"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('201 Created', () => pm.response.to.have.status(201));",
+                  "const goal = pm.response.json();",
+                  "pm.test('the goal is assigned to the authenticated user', () =>",
+                  "  pm.expect(goal.userId).to.eql(pm.environment.get('userId')));",
+                  "pm.test('a goal that started yesterday is ACTIVE', () =>",
+                  "  pm.expect(goal.status).to.eql('ACTIVE'));",
+                  "pm.environment.set('goalId', goal.id);"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "List the goals",
+          "request": {
+            "method": "GET",
+            "url": "{{baseUrl}}/api/goals"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('200 OK', () => pm.response.to.have.status(200));",
+                  "const goals = pm.response.json();",
+                  "pm.test('the new goal is in the list', () =>",
+                  "  pm.expect(goals.map((goal) => goal.id)).to.include(pm.environment.get('goalId')));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Read a goal",
+          "request": {
+            "method": "GET",
+            "url": "{{baseUrl}}/api/goals/{{goalId}}"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('200 OK', () => pm.response.to.have.status(200));",
+                  "const goal = pm.response.json();",
+                  "pm.test('the goal carries its measure, target and computed period', () => {",
+                  "  pm.expect(goal.measure).to.eql('DURATION');",
+                  "  pm.expect(goal.target).to.eql(300);",
+                  "  pm.expect(goal.status).to.eql('ACTIVE');",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Update a goal",
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"measure\": \"DURATION\",\n  \"target\": 300,\n  \"started\": \"{{goalStart}}\",\n  \"ended\": \"{{goalEnd}}\"\n}"
+            },
+            "url": "{{baseUrl}}/api/goals/{{goalId}}"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('204 No Content', () => pm.response.to.have.status(204));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Reject a goal with an impossible period",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"measure\": \"DURATION\",\n  \"target\": 300,\n  \"started\": \"2026-12-31T00:00:00Z\",\n  \"ended\": \"2026-12-01T00:00:00Z\"\n}"
+            },
+            "url": "{{baseUrl}}/api/goals"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('400 Bad Request', () => pm.response.to.have.status(400));"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "Activities",
+      "item": [
+        {
+          "name": "Log an activity",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"description\": \"Postman run\",\n  \"duration\": 60.0,\n  \"calories\": 200,\n  \"started\": \"{{activityStarted}}\"\n}"
+            },
+            "url": "{{baseUrl}}/api/activities"
+          },
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.environment.set('activityStarted', new Date().toISOString());"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('201 Created', () => pm.response.to.have.status(201));",
+                  "const activity = pm.response.json();",
+                  "pm.test('the activity is assigned to the authenticated user', () =>",
+                  "  pm.expect(activity.userId).to.eql(pm.environment.get('userId')));",
+                  "pm.environment.set('activityId', activity.id);"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "List the activities",
+          "request": {
+            "method": "GET",
+            "url": "{{baseUrl}}/api/activities"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('200 OK', () => pm.response.to.have.status(200));",
+                  "const activities = pm.response.json();",
+                  "pm.test('the logged activity is in the list', () =>",
+                  "  pm.expect(activities.map((activity) => activity.id)).to.include(pm.environment.get('activityId')));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Read an activity",
+          "request": {
+            "method": "GET",
+            "url": "{{baseUrl}}/api/activities/{{activityId}}"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('200 OK', () => pm.response.to.have.status(200));",
+                  "const activity = pm.response.json();",
+                  "pm.test('the activity keeps its duration and calories', () => {",
+                  "  pm.expect(activity.duration).to.eql(60);",
+                  "  pm.expect(activity.calories).to.eql(200);",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Update an activity",
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"description\": \"Postman run (edited)\",\n  \"duration\": 60.0,\n  \"calories\": 200,\n  \"started\": \"{{activityStarted}}\"\n}"
+            },
+            "url": "{{baseUrl}}/api/activities/{{activityId}}"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('204 No Content', () => pm.response.to.have.status(204));"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "Progress and timelines",
+      "item": [
+        {
+          "name": "Read the goal's progress",
+          "request": {
+            "method": "GET",
+            "url": "{{baseUrl}}/api/goals/{{goalId}}/progress"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('200 OK', () => pm.response.to.have.status(200));",
+                  "const progress = pm.response.json();",
+                  "pm.test('60 of 300 minutes is 20% and on track', () => {",
+                  "  pm.expect(progress.achieved).to.eql(60);",
+                  "  pm.expect(progress.percentComplete).to.be.closeTo(20, 0.001);",
+                  "  pm.expect(progress.onTrack).to.eql(true);",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Read the goal's timeline",
+          "request": {
+            "method": "GET",
+            "url": "{{baseUrl}}/api/goals/{{goalId}}/timeline"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('200 OK', () => pm.response.to.have.status(200));",
+                  "const timeline = pm.response.json();",
+                  "pm.test('the series ends where the progress panel says it is', () => {",
+                  "  pm.expect(timeline.points).to.not.be.empty;",
+                  "  const last = timeline.points[timeline.points.length - 1];",
+                  "  pm.expect(last.cumulativeAchieved).to.eql(60);",
+                  "  pm.expect(last.cumulativeRequired).to.be.above(0);",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Read the activity timeline",
+          "request": {
+            "method": "GET",
+            "url": "{{baseUrl}}/api/timeline/activities?days=30"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('200 OK', () => pm.response.to.have.status(200));",
+                  "const days = pm.response.json();",
+                  "pm.test('a 30-day window is zero-filled and carries the run', () => {",
+                  "  pm.expect(days).to.have.lengthOf(30);",
+                  "  pm.expect(days.reduce((total, day) => total + day.duration, 0)).to.eql(60);",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Reject a timeline window that is too long",
+          "request": {
+            "method": "GET",
+            "url": "{{baseUrl}}/api/timeline/activities?days=400"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('400 Bad Request', () => pm.response.to.have.status(400));"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "Cleanup",
+      "item": [
+        {
+          "name": "Delete the activity",
+          "request": {
+            "method": "DELETE",
+            "url": "{{baseUrl}}/api/activities/{{activityId}}"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('204 No Content', () => pm.response.to.have.status(204));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Delete the goal",
+          "request": {
+            "method": "DELETE",
+            "url": "{{baseUrl}}/api/goals/{{goalId}}"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('204 No Content', () => pm.response.to.have.status(204));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Delete the user",
+          "request": {
+            "method": "DELETE",
+            "url": "{{baseUrl}}/api/users/{{userId}}"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('204 No Content', () => pm.response.to.have.status(204));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "The token is no longer accepted",
+          "request": {
+            "method": "GET",
+            "url": "{{baseUrl}}/api/users"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('401 Unauthorized once the account is gone', () => pm.response.to.have.status(401));"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}
