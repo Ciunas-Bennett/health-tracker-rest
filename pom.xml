@@ -27,6 +27,8 @@
         <dokka.version>2.3.0</dokka.version>
         <spring-security-crypto.version>7.2.0</spring-security-crypto.version>
         <jjwt.version>0.13.0</jjwt.version>
+        <kotest.version>6.2.7</kotest.version>
+        <kotlinx-coroutines.version>1.10.2</kotlinx-coroutines.version>
 
     </properties>
 
@@ -192,6 +194,20 @@
             <groupId>io.mockk</groupId>
             <artifactId>mockk-jvm</artifactId>
             <version>1.14.12</version>
+            <scope>test</scope>
+        </dependency>
+        <!-- Kotest property-based testing (beyond-lab testing approaches) -->
+        <dependency>
+            <groupId>io.kotest</groupId>
+            <artifactId>kotest-property-jvm</artifactId>
+            <version>${kotest.version}</version>
+            <scope>test</scope>
+        </dependency>
+        <!-- coroutines for runBlocking around Kotest's suspend property API -->
+        <dependency>
+            <groupId>org.jetbrains.kotlinx</groupId>
+            <artifactId>kotlinx-coroutines-core-jvm</artifactId>
+            <version>${kotlinx-coroutines.version}</version>
             <scope>test</scope>
         </dependency>
 
