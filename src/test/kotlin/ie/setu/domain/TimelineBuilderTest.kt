@@ -100,6 +100,18 @@ class TimelineBuilderTest {
     }
 
     @Test
+    fun `a calories goal accumulates calories rather than durations`() {
+        val calorieGoal = goal().copy(measure = GoalMeasure.CALORIES, target = 1000.0)
+        val timeline = TimelineBuilder.goalTimeline(
+            calorieGoal,
+            listOf(activity("2026-12-02T08:00:00Z"), activity("2026-12-02T18:00:00Z")),
+            now
+        )
+        // two 100-calorie activities, whose durations are only 10 minutes each
+        assertEquals(200.0, timeline.points.first { it.date == "2026-12-02" }.cumulativeAchieved, 0.001)
+    }
+
+    @Test
     fun `an activity later today is not counted yet`() {
         val withEveningActivity = TimelineBuilder.goalTimeline(
             goal(),
