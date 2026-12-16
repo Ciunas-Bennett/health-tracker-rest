@@ -70,8 +70,48 @@ jobs:
         java-version: '17'
         cache: 'maven'
 
+    # verify rather than test: the suite runs, then the JaCoCo coverage
+    # gate and detekt decide whether the build passes
     - name: Run Tests
-      run: mvn test
+      run: mvn -B verify
+
+    - name: Upload the coverage report
+      uses: actions/upload-artifact@v4
+      with:
+        name: jacoco-report
+        path: target/site/jacoco
+
+  coverage:
+    name: Publish Coverage Site
+    needs: [test]
+    # the published report describes main; pull requests only run the gate
+    if: github.ref == 'refs/heads/main' && github.event_name == 'push'
+    runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    concurrency:
+      group: pages
+      cancel-in-progress: false
+
+    steps:
+    - name: Download the coverage report
+      uses: actions/download-artifact@v4
+      with:
+        name: jacoco-report
+        path: _site
+
+    - name: Package it as a Pages artefact
+      uses: actions/upload-pages-artifact@v3
+      with:
+        path: _site
+
+    - name: Deploy to GitHub Pages
+      id: deployment
+      uses: actions/deploy-pages@v4
 
   deploy:
     name: Deploy to OpenShift
