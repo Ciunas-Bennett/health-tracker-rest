@@ -99,6 +99,39 @@ class TimelineBuilderTest {
     }
 
     @Test
+    fun `an activity later today is not counted yet`() {
+        val withEveningActivity = TimelineBuilder.goalTimeline(
+            goal(),
+            listOf(activity("2026-12-06T18:00:00Z", 40.0)),
+            now // 12:00Z - the activity is after now
+        )
+        assertEquals(0.0, withEveningActivity.points.last { it.date == "2026-12-06" }.cumulativeAchieved, 0.001)
+
+        val withMorningActivity = TimelineBuilder.goalTimeline(
+            goal(),
+            listOf(activity("2026-12-06T08:00:00Z", 40.0)),
+            now
+        )
+        assertEquals(40.0, withMorningActivity.points.last { it.date == "2026-12-06" }.cumulativeAchieved, 0.001)
+    }
+
+    @Test
+    fun `achievements before a clipped window count toward the starting total`() {
+        val longGoal = goal().copy(
+            started = DateTime.parse("2025-01-01T00:00:00Z"),
+            ended = DateTime.parse("2026-12-11T00:00:00Z")
+        )
+        val timeline = TimelineBuilder.goalTimeline(
+            longGoal,
+            listOf(activity("2025-01-15T08:00:00Z", 15.0)),
+            now
+        )
+        // the 2025 activity is outside the clipped window but still achieved
+        assertEquals(15.0, timeline.points.first().cumulativeAchieved, 0.001)
+        assertEquals(TimelineBuilder.MAX_GOAL_TIMELINE_DAYS, timeline.points.size)
+    }
+
+    @Test
     fun `goal timeline is clipped to the maximum span`() {
         val longGoal = goal().copy(
             started = DateTime.parse("2020-01-01T00:00:00Z"),
