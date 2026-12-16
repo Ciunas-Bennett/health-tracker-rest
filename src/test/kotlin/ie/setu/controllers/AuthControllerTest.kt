@@ -173,6 +173,41 @@ class AuthControllerTest {
 
             assertEquals(404, response.status)
         }
+
+        @Test
+        fun `enroll with malformed JSON returns 400`() {
+            val response = Unirest.post(origin + "/api/auth/enroll")
+                .body("{\"email\":")
+                .asJson()
+
+            assertEquals(400, response.status)
+        }
+
+        @Test
+        fun `enroll with a JSON null body returns 400`() {
+            val response = Unirest.post(origin + "/api/auth/enroll")
+                .body("null")
+                .asJson()
+
+            assertEquals(400, response.status)
+        }
+
+        @Test
+        fun `enroll with a short password returns 400 and leaves the account claimable`() {
+            val email = uniqueEmail()
+            UserDAO().save(User(id = 0, name = "Legacy User", email = email))
+
+            val rejected = Unirest.post(origin + "/api/auth/enroll")
+                .body("{\"email\":\"$email\", \"password\":\"short\"}")
+                .asJson()
+            assertEquals(400, rejected.status)
+
+            // the rejected attempt must not have consumed the one-way claim
+            val accepted = Unirest.post(origin + "/api/auth/enroll")
+                .body("{\"email\":\"$email\", \"password\":\"$VALID_PASSWORD\"}")
+                .asJson()
+            assertEquals(200, accepted.status)
+        }
     }
 
     @Nested

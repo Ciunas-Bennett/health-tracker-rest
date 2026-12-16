@@ -239,6 +239,17 @@ class HealthTrackerControllerTest {
         }
 
         @Test
+        fun `GET all activities when the user has none returns a 404 response`() {
+            val testUser = registerTestUser(origin)
+
+            val response = Unirest.get(origin + "/api/activities")
+                .header("Authorization", "Bearer ${testUser.token}")
+                .asString()
+
+            assertEquals(404, response.status)
+        }
+
+        @Test
         fun `GET activities by user id for your own id returns a 200 response with your activities`() {
             val testUser = registerTestUser(origin)
             val activity1 = addActivityForSelf(testUser)
@@ -323,6 +334,19 @@ class HealthTrackerControllerTest {
             )
             assertEquals(403, updateActivity(otherActivity.id, update, testUser.token).status)
         }
+
+        @Test
+        fun `updating an activity with a non-numeric id returns a 400 response`() {
+            val testUser = registerTestUser(origin)
+
+            val response = Unirest.patch(origin + "/api/activities/not-a-number")
+                .header("Authorization", "Bearer ${testUser.token}")
+                .body("""{"id":0,"description":"Run","duration":10.0,"calories":100,""" +
+                    """"started":"2026-12-01T00:00:00Z","userId":0}""")
+                .asString()
+
+            assertEquals(400, response.status)
+        }
     }
 
     @Nested
@@ -369,6 +393,24 @@ class HealthTrackerControllerTest {
 
             assertEquals(403, deleteActivitiesByUserId(other.user.id, testUser.token).status)
         }
+
+        @Test
+        fun `deleting activities when the user has none returns a 404 response`() {
+            val testUser = registerTestUser(origin)
+
+            assertEquals(404, deleteActivitiesByUserId(testUser.user.id, testUser.token).status)
+        }
+
+        @Test
+        fun `a user id that is not a number on the delete-activities route returns a 400 response`() {
+            val testUser = registerTestUser(origin)
+
+            val response = Unirest.delete(origin + "/api/users/not-a-number/activities")
+                .header("Authorization", "Bearer ${testUser.token}")
+                .asString()
+
+            assertEquals(400, response.status)
+        }
     }
 
     @Nested
@@ -402,6 +444,18 @@ class HealthTrackerControllerTest {
         @Test
         fun `POST an activity without a token returns a 401 response`() {
             assertEquals(401, Unirest.post(origin + "/api/activities").asString().status)
+        }
+
+        @Test
+        fun `a valid token for a user that no longer exists returns a 401 response`() {
+            val deletedUser = User(id = 987_654, name = "Deleted User", email = "deleted@example.com")
+            val token = JwtService(TEST_JWT_SECRET).generateToken(deletedUser)
+
+            val response = Unirest.get(origin + "/api/users")
+                .header("Authorization", "Bearer $token")
+                .asString()
+
+            assertEquals(401, response.status)
         }
 
         @Test

@@ -340,6 +340,44 @@ class GoalControllerTest {
     }
 
     @Nested
+    inner class InvalidGoalIds {
+
+        @Test
+        fun `a goal id that is not a number returns 400 on every route that takes one`() {
+            val testUser = registerTestUser(origin)
+            val authorization = "Bearer ${testUser.token}"
+
+            val response = Unirest.get(origin + "/api/goals/not-a-number")
+                .header("Authorization", authorization)
+                .asString()
+            val update = Unirest.patch(origin + "/api/goals/not-a-number")
+                .header("Authorization", authorization)
+                .body(goalJson("DURATION", 300.0, "2026-12-01T00:00:00Z", "2026-12-31T00:00:00Z"))
+                .asJson()
+            val delete = Unirest.delete(origin + "/api/goals/not-a-number")
+                .header("Authorization", authorization)
+                .asString()
+
+            assertEquals(400, response.status)
+            assertEquals(400, update.status)
+            assertEquals(400, delete.status)
+        }
+
+        @Test
+        fun `updating a goal with an unparsable body answers 400 and changes nothing`() {
+            val testUser = registerTestUser(origin)
+            val goalId = addGoal(testUser.token).body.`object`.getInt("id")
+
+            val nullBody = updateGoal(goalId, testUser.token, "null")
+            val malformedBody = updateGoal(goalId, testUser.token, "{\"measure\":")
+
+            assertEquals(400, nullBody.status)
+            assertEquals(400, malformedBody.status)
+            assertEquals(204, deleteGoal(goalId, testUser.token).status)
+        }
+    }
+
+    @Nested
     inner class GoalProgressTests {
 
         @Test
