@@ -131,6 +131,41 @@ parsing), and a badge that fails validation - or a model that is down, slow or
 answers nonsense - falls back to a built-in template badge. The model server is
 only reachable through its in-cluster Service; there is no public Route.
 
+### Choosing the model
+
+The default was picked from measurements, not vibes. Six models that fit the
+pod (≤1.8 GB weights, CPU only) generated badges for the 3-, 7- and 30-day
+milestones, and each answer was scored the way the service validates it -
+parseable JSON, the four fields, a `#RRGGBB` colour, field lengths, an
+allow-listed SVG that actually draws - plus how much of the worked example the
+model copied and whether the title named the right milestone.
+
+With the original prompt every model produced usable badges, but four of them
+copied the example SVG verbatim and only the two qwen 1.5B models named the
+milestone in two of three cases. Adding two prompt rules - the title must name
+the streak, the palette must reflect its length - fixed that without losing the
+artwork: both qwen models reached 3/3 correct titles. Telling the models to
+invent something entirely new was tried and rejected: they then draw a plain
+circle or an empty rectangle.
+
+| model | weights | usable | correct title | median | copies example |
+|---|---|---|---|---|---|
+| **qwen2.5:1.5b** (default) | 986 MB | 3/3 | 3/3 | 5.8 s | 0.85 |
+| qwen2.5-coder:1.5b | 986 MB | 3/3 | 3/3 | 6.2 s | 0.93 |
+| qwen2.5:0.5b | 397 MB | 3/3 | 2/3 | 4.9 s | 1.00 |
+| granite3.1-moe:1b | 1.4 GB | 3/3 | 2/3 | 2.7 s | 0.62 |
+| llama3.2:1b | 1.3 GB | 3/3 | 1/3 | 4.0 s | 1.00 |
+| smollm2:1.7b | 1.8 GB | 2/3 | 2/3 | 6.1 s | 0.99 |
+
+Latencies are from a 22-core development machine; the pod has two cores, which
+is acceptable because a badge is generated once and then cached.
+
+qwen2.5:1.5b stays the default: the same size as the model already proven in
+the pod, the best balance of correctness and variety, and nothing new to pull.
+The title no longer depends on it either - a title that does not name the
+streak is replaced by the template's, so a 3-day badge cannot claim to be a
+10-day one.
+
 ## Testing
 
 ```bash

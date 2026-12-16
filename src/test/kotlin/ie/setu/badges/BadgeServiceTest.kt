@@ -27,7 +27,7 @@ class BadgeServiceTest {
     private val activityDAO = mockk<ActivityDAO>()
 
     private val generated = GeneratedBadge(
-        title = "Golden Runner",
+        title = "Golden Runner - 3-Day Streak",
         description = "Ten days in a row!",
         color = "#FFD700",
         svg = "<svg viewBox='0 0 10 10'><circle cx='5' cy='5' r='4' fill='#FFD700'/></svg>"
@@ -59,7 +59,7 @@ class BadgeServiceTest {
 
         assertEquals(1, awarded.size)
         assertEquals(3, awarded.first().streakDays)
-        assertEquals("Golden Runner", awarded.first().title)
+        assertEquals("Golden Runner - 3-Day Streak", awarded.first().title)
         assertEquals("#FFD700", awarded.first().color)
         assertTrue(awarded.first().svg.contains("circle"))
     }
@@ -136,6 +136,20 @@ class BadgeServiceTest {
             .awardReachedMilestones(userId, today)
 
         assertEquals(TemplateBadge.forStreak(3).title, awarded.first().title)
+    }
+
+    @Test
+    fun `a title that does not name the streak is replaced by the template title`() {
+        every { activityDAO.findByUserId(userId) } returns
+            activitiesOn(today, today.minusDays(1), today.minusDays(2))
+
+        val awarded = service { generated.copy(title = "Golden Runner - 10-Day Streak") }
+            .awardReachedMilestones(userId, today)
+
+        // the artwork and the description are still the model's
+        assertEquals(TemplateBadge.forStreak(3).title, awarded.first().title)
+        assertEquals(generated.description, awarded.first().description)
+        assertTrue(awarded.first().svg.contains("circle"))
     }
 
     @Test

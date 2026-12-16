@@ -62,7 +62,7 @@ class BadgeService(
 
     private fun award(userId: Int, streakDays: Int): Badge? {
         val template = TemplateBadge.forStreak(streakDays)
-        val chosen = generator.generate(streakDays)?.let { validated(it) } ?: template
+        val chosen = generator.generate(streakDays)?.let { validated(it, streakDays) } ?: template
         val svg = SvgSanitiser.sanitise(chosen.svg) ?: SvgSanitiser.sanitise(template.svg)
         return svg?.let { store(userId, streakDays, chosen, it) }
     }
@@ -82,8 +82,14 @@ class BadgeService(
         return badge.copy(id = id)
     }
 
-    /** @return the badge with trimmed fields, or null when it cannot be stored safely. */
-    private fun validated(generated: GeneratedBadge): GeneratedBadge? {
+    /**
+     * @return the badge with trimmed fields, or null when it cannot be stored
+     *         safely. A title that does not name the milestone is replaced by
+     *         the template's: a 3-day badge claiming to be a 10-day one is
+     *         wrong however good the artwork is, and no model is relied on for
+     *         that detail.
+     */
+    private fun validated(generated: GeneratedBadge, streakDays: Int): GeneratedBadge? {
         val title = generated.title.trim()
         val description = generated.description.trim()
         val color = generated.color.trim()
@@ -94,7 +100,13 @@ class BadgeService(
             logger.debug { "Rejected a generated badge and used the template instead" }
             return null
         }
-        return GeneratedBadge(title, description, color, generated.svg)
+        val honestTitle = if (title.contains(streakDays.toString())) {
+            title
+        } else {
+            logger.debug { "The generated title did not name the $streakDays-day streak; using the template title" }
+            TemplateBadge.forStreak(streakDays).title
+        }
+        return GeneratedBadge(honestTitle, description, color, generated.svg)
     }
 
     private companion object {
