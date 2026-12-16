@@ -81,7 +81,7 @@ class ActivityController(
     )
     fun getActivitiesByUserId(ctx: Context) {
         val user = ctx.currentUser
-        val userId = ctx.pathParam("user-id").toInt()
+        val userId = pathIdOrNull(ctx, "user-id") ?: return
         if (userId != user.id) {
             ctx.status(HttpStatus.FORBIDDEN).json(
                 mapOf("message" to "You can only access your own activities")
@@ -125,7 +125,8 @@ class ActivityController(
         ]
     )
     fun getActivitiesByActivityId(ctx: Context) {
-        val activity = activityDAO.findByActivityId(ctx.pathParam("activity-id").toInt())
+        val activityId = pathIdOrNull(ctx, "activity-id") ?: return
+        val activity = activityDAO.findByActivityId(activityId)
         when {
             activity == null -> ctx.status(HttpStatus.NOT_FOUND)
             activity.userId != ctx.currentUser.id ->
@@ -199,7 +200,8 @@ class ActivityController(
         ]
     )
     fun deleteActivityByActivityId(ctx: Context) {
-        val activity = activityDAO.findByActivityId(ctx.pathParam("activity-id").toInt())
+        val activityId = pathIdOrNull(ctx, "activity-id") ?: return
+        val activity = activityDAO.findByActivityId(activityId)
         when {
             activity == null -> ctx.status(HttpStatus.NOT_FOUND)
             activity.userId != ctx.currentUser.id ->
@@ -235,7 +237,7 @@ class ActivityController(
     )
     fun deleteActivitiesByUserId(ctx: Context) {
         val user = ctx.currentUser
-        val userId = ctx.pathParam("user-id").toInt()
+        val userId = pathIdOrNull(ctx, "user-id") ?: return
         if (userId != user.id) {
             ctx.status(HttpStatus.FORBIDDEN).json(
                 mapOf("message" to "You can only delete your own activities")
@@ -277,7 +279,8 @@ class ActivityController(
         ]
     )
     fun updateActivity(ctx: Context) {
-        val existing = activityDAO.findByActivityId(ctx.pathParam("activity-id").toInt())
+        val activityId = pathIdOrNull(ctx, "activity-id") ?: return
+        val existing = activityDAO.findByActivityId(activityId)
         when {
             existing == null -> ctx.status(HttpStatus.NOT_FOUND)
             existing.userId != ctx.currentUser.id ->
@@ -293,5 +296,14 @@ class ActivityController(
                     ctx.status(HttpStatus.NOT_FOUND)
             }
         }
+    }
+
+    /** @return the numeric path parameter, or null when the 400 response was already set. */
+    private fun pathIdOrNull(ctx: Context, name: String): Int? {
+        val parsed = ctx.pathParam(name).toIntOrNull()
+        if (parsed == null) {
+            ctx.status(HttpStatus.BAD_REQUEST).json(mapOf("message" to "$name must be a number"))
+        }
+        return parsed
     }
 }

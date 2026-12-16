@@ -403,6 +403,29 @@ class HealthTrackerControllerTest {
         fun `POST an activity without a token returns a 401 response`() {
             assertEquals(401, Unirest.post(origin + "/api/activities").asString().status)
         }
+
+        @Test
+        fun `an activity id that is not a number returns a 400 response`() {
+            val testUser = registerTestUser(origin)
+            val getResponse = Unirest.get(origin + "/api/activities/not-a-number")
+                .header("Authorization", "Bearer ${testUser.token}")
+                .asString()
+            assertEquals(400, getResponse.status)
+
+            val deleteResponse = Unirest.delete(origin + "/api/activities/not-a-number")
+                .header("Authorization", "Bearer ${testUser.token}")
+                .asString()
+            assertEquals(400, deleteResponse.status)
+        }
+
+        @Test
+        fun `a user id that is not a number on the activities route returns a 400 response`() {
+            val testUser = registerTestUser(origin)
+            val response = Unirest.get(origin + "/api/users/not-a-number/activities")
+                .header("Authorization", "Bearer ${testUser.token}")
+                .asString()
+            assertEquals(400, response.status)
+        }
     }
 
     @Nested
