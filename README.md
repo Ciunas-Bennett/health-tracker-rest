@@ -96,7 +96,7 @@ The root path (`/`) returns a JSON service-info payload linking to the documenta
 ## Testing
 
 ```bash
-mvn test
+mvn verify     # the suite, the JaCoCo coverage gate and detekt
 ```
 
 | Suite | Style |
@@ -104,14 +104,23 @@ mvn test
 | `repository/*DAOTest` | DAO tests against in-memory H2 |
 | `controllers/HealthTrackerControllerTest` | integration tests via Unirest against a live Javalin instance |
 | `controllers/*MockTest` | unit tests with MockK |
+| `domain/*PropertyTest` | property-based tests with Kotest |
 
-Browser E2E tests run against the web frontend and return in a later phase.
+Coverage is measured on every build. The report is written to
+`target/site/jacoco`, and `mvn verify` fails below **95% line / 85% branch**
+overall and **80% line per package** (the bootstrap classes — `App.kt` and the
+`config` package — are excluded; they can only be exercised by starting the
+service). The report for `main` is published at
+<https://ciunas-bennett.github.io/health-tracker-rest/>.
 
 ## CI/CD
 
-- **`main.yml`** (push to `main`): build → Dokka docs → tests → deploy to OpenShift via S2I (also sets `WEB_ORIGIN` on the deployment).
-- **`detekt.yml`** (PRs and pushes): static analysis gate.
+- **`main.yml`** (push to `main`): build → Dokka docs → tests + coverage gate → deploy to OpenShift via S2I (also sets `WEB_ORIGIN` on the deployment) → publish the coverage report to GitHub Pages.
+- **`detekt.yml`** (PRs): static analysis gate.
 - Pull requests are reviewed by [CodeRabbit](https://coderabbit.ai).
+
+The coverage site uses GitHub Pages with the *GitHub Actions* source, so the
+repository needs Settings → Pages → Source = "GitHub Actions" enabled once.
 
 ## Deployment
 
