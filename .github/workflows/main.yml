@@ -122,6 +122,11 @@ jobs:
 
     steps:
 
+    # the manifest in k8s/ has to be on the runner: the artifact only carries
+    # target/, and a checkout in another job does not help this one
+    - name: Checkout repository
+      uses: actions/checkout@v4
+
     - name: Download build artifact
       uses: actions/download-artifact@v4
       with:

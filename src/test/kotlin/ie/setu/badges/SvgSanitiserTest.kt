@@ -65,6 +65,29 @@ class SvgSanitiserTest {
     }
 
     @Test
+    fun `gradient ids survive so url references still resolve`() {
+        val gradient = "<svg viewBox='0 0 10 10'><defs><linearGradient id='g1'><stop offset='0' " +
+            "stop-color='#FFD700'/></linearGradient></defs><circle cx='5' cy='5' r='4' fill='url(#g1)'/></svg>"
+
+        val cleaned = SvgSanitiser.sanitise(gradient)
+
+        assertNotNull(cleaned)
+        assertTrue(cleaned!!.contains("id=\"g1\"") || cleaned.contains("id='g1'"))
+        assertTrue(cleaned.contains("linearGradient"))
+        assertTrue(cleaned.contains("url(#g1)"))
+    }
+
+    @Test
+    fun `an id that is not a plain identifier is dropped`() {
+        val hostile = "<svg viewBox='0 0 10 10'><circle id='x onload=alert(1)' cx='5' cy='5' r='4'/></svg>"
+
+        val cleaned = SvgSanitiser.sanitise(hostile)
+
+        assertNotNull(cleaned)
+        assertFalse(cleaned!!.contains("onload"))
+    }
+
+    @Test
     fun `a doctype is refused before it is parsed`() {
         val withDoctype = "<?xml version='1.0'?><!DOCTYPE svg [<!ENTITY xxe SYSTEM 'file:///etc/passwd'>]>" +
             "<svg xmlns='http://www.w3.org/2000/svg'><text>&xxe;</text></svg>"

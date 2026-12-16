@@ -6,12 +6,14 @@ import ie.setu.config.ollamaModelFrom
 import ie.setu.config.ollamaUrlFrom
 import ie.setu.utils.jsonObjectMapper
 import io.github.oshai.kotlinlogging.KotlinLogging
-import java.io.IOException
 import java.net.URI
 import java.net.http.HttpClient
 import java.net.http.HttpRequest
 import java.net.http.HttpResponse
 import java.time.Duration
+import java.util.concurrent.ExecutionException
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.TimeoutException
 
 private const val HTTP_OK = 200
 private const val TIMEOUT_SECONDS = 90L
@@ -43,15 +45,26 @@ class OllamaBadgeGenerator(
 
     private val client = HttpClient.newBuilder().connectTimeout(timeout).build()
 
+    /**
+     * The exchange is bounded as a whole. HttpRequest.timeout alone only covers
+     * the wait for the response headers, so a model that sends 200 and then
+     * stalls mid-body would hold this worker thread forever; the future's
+     * timeout covers the body too.
+     */
     override fun generate(streakDays: Int): GeneratedBadge? = try {
-        val response = client.send(request(streakDays), HttpResponse.BodyHandlers.ofString())
+        val response = client
+            .sendAsync(request(streakDays), HttpResponse.BodyHandlers.ofString())
+            .get(timeout.toMillis(), TimeUnit.MILLISECONDS)
         if (response.statusCode() == HTTP_OK) parse(response.body()) else logAndSkip(response.statusCode())
     } catch (e: InterruptedException) {
         Thread.currentThread().interrupt()
         logger.warn(e) { "Badge generation was interrupted" }
         null
-    } catch (e: IOException) {
-        logger.warn(e) { "Ollama is unreachable; the template badge will be used" }
+    } catch (e: TimeoutException) {
+        logger.warn(e) { "Ollama did not answer within $timeout; the template badge will be used" }
+        null
+    } catch (e: ExecutionException) {
+        logger.warn(e.cause ?: e) { "Ollama is unreachable; the template badge will be used" }
         null
     }
 

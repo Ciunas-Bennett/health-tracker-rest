@@ -40,8 +40,11 @@ object SvgSanitiser {
         "xmlns", "viewBox", "width", "height", "cx", "cy", "r", "x", "y", "rx", "ry",
         "points", "d", "fill", "stroke", "stroke-width", "transform", "offset",
         "stop-color", "stop-opacity", "opacity", "font-size", "font-family", "text-anchor",
-        "font-weight"
+        "font-weight", "id"
     )
+
+    /** Gradient and clip references (`url(#id)`) only work while the id survives. */
+    private val ID_PATTERN = Regex("[A-Za-z_][A-Za-z0-9_-]{0,40}")
 
     /** @return the sanitised SVG markup, or null when the input is not a usable SVG. */
     fun sanitise(raw: String): String? {
@@ -74,6 +77,9 @@ object SvgSanitiser {
         val attributes = element.attributes
         val names = (0 until attributes.length).map { attributes.item(it).nodeName }
         names.filterNot { it in ALLOWED_ATTRIBUTES }.forEach(element::removeAttribute)
+        element.getAttributeNode("id")
+            ?.takeIf { !ID_PATTERN.matches(it.value) }
+            ?.let { element.removeAttribute("id") }
     }
 
     @Suppress("TooGenericExceptionCaught") // every parser failure means "not usable"
