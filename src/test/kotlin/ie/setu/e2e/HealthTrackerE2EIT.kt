@@ -1,0 +1,153 @@
+package ie.setu.e2e
+
+import org.junit.jupiter.api.AfterEach
+import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Test
+import org.openqa.selenium.By
+import org.openqa.selenium.WebDriver
+import org.openqa.selenium.WebDriverException
+import java.time.LocalDateTime
+import java.time.format.DateTimeFormatter
+
+/**
+ * The journey a new user takes, driven through the real web client: register,
+ * log back in with the new credentials, create a goal, log an activity, and
+ * watch the progress panel account for it.
+ *
+ * The UI lives in the health-tracker-web repository, so this suite runs
+ * against the deployment rather than against a locally started server:
+ * E2E_WEB_URL points it at another build (a local `npm run preview`, say) and
+ * E2E_CHROME_BINARY at a specific browser. Every run registers a throwaway
+ * user, so it is safe to run repeatedly against the same deployment.
+ */
+class HealthTrackerE2EIT {
+
+    private val webUrl = (System.getenv("E2E_WEB_URL") ?: DEFAULT_WEB_URL).trimEnd('/')
+    private val email = "e2e-${System.currentTimeMillis()}@example.com"
+    private val password = "e2e-password-123"
+    private var driver: WebDriver? = null
+
+    @AfterEach
+    fun closeTheBrowser() {
+        driver?.quit()
+        driver = null
+    }
+
+    @Test
+    fun `a new user can register, log back in, create a goal, log an activity and see progress`() {
+        val browser = newDriver()
+        driver = browser
+
+        try {
+            registerNewUser(browser)
+            logBackIn(browser)
+            val goalId = createGoal(browser)
+            logActivity(browser)
+            assertProgressReflectsTheActivity(browser, goalId)
+        } catch (failure: WebDriverException) {
+            captureFailure(browser)
+            throw failure
+        }
+    }
+
+    /**
+     * A failing browser test is hard to diagnose from a timeout alone, so the
+     * page's visible text and the URL are written next to the reports.
+     */
+    private fun captureFailure(browser: WebDriver) {
+        val snapshot = java.io.File("target/e2e-failure.txt")
+        snapshot.writeText(
+            "url: ${browser.currentUrl}\n\n" + browser.findElement(By.tagName("body")).text
+        )
+    }
+
+    /** Registering signs the new user in, which the navigation confirms. */
+    private fun registerNewUser(browser: WebDriver) {
+        browser.get("$webUrl/login")
+        browser.click(By.linkText("Register"))
+
+        browser.type(byPlaceholder(NAME_PLACEHOLDER), "End To End")
+        browser.type(byPlaceholder(EMAIL_PLACEHOLDER), email)
+        browser.type(byPlaceholder(NEW_PASSWORD_PLACEHOLDER), password)
+        browser.click(submitButton())
+
+        browser.waitForVisible(signOutButton())
+    }
+
+    /** The account claimed a moment ago has to work through the login form too. */
+    private fun logBackIn(browser: WebDriver) {
+        browser.click(signOutButton())
+        browser.get("$webUrl/login")
+
+        browser.type(byPlaceholder(EMAIL_PLACEHOLDER), email)
+        browser.type(byPlaceholder(PASSWORD_PLACEHOLDER), password)
+        browser.click(submitButton())
+
+        browser.waitForVisible(By.xpath("//span[contains(., 'Hi, End To End')]"))
+    }
+
+    /** @return the id of the created goal, taken from the link the list renders. */
+    private fun createGoal(browser: WebDriver): String {
+        browser.click(By.linkText("Goals"))
+        browser.click(By.xpath("//button[@aria-label='Add goal']"))
+        browser.choose(By.id("new-goal-measure"), DURATION_MEASURE)
+        browser.type(By.id("new-goal-target"), DURATION_TARGET)
+
+        val now = LocalDateTime.now()
+        browser.setDateTime(By.id("new-goal-start"), asDateTimeInput(now.minusDays(1)))
+        browser.setDateTime(By.id("new-goal-end"), asDateTimeInput(now.plusDays(7)))
+        browser.click(submitButton())
+
+        val goalLink = browser.waitForVisible(By.cssSelector(".list-group-item a"))
+        val href = requireNotNull(goalLink.getAttribute("href")) { "the goal link carries no href" }
+        return href.trimEnd('/').substringAfterLast('/')
+    }
+
+    private fun logActivity(browser: WebDriver) {
+        browser.click(By.linkText("Activities"))
+        browser.click(By.xpath("//button[@aria-label='Log activity']"))
+
+        browser.type(By.id("new-activity-description"), ACTIVITY_DESCRIPTION)
+        browser.setDateTime(By.id("new-activity-started"), asDateTimeInput(LocalDateTime.now()))
+        browser.type(By.id("new-activity-duration"), ACTIVITY_MINUTES)
+        browser.type(By.id("new-activity-calories"), ACTIVITY_CALORIES)
+        browser.click(submitButton())
+
+        browser.waitForText(By.cssSelector(".list-group"), ACTIVITY_DESCRIPTION)
+    }
+
+    /**
+     * 60 minutes against a 300-minute goal started yesterday is 20%, and the
+     * panel has to show the activity's contribution without a refresh.
+     */
+    private fun assertProgressReflectsTheActivity(browser: WebDriver, goalId: String) {
+        browser.get("$webUrl/goals/$goalId")
+
+        // the accessible value sits on the progress wrapper, not the filled bar
+        browser.waitForAttribute(By.cssSelector(PROGRESS_BAR), "aria-valuenow", EXPECTED_PERCENT)
+        browser.waitForText(By.tagName("body"), "$ACHIEVED_MINUTES of $DURATION_TARGET achieved")
+
+        val shown = browser.waitForVisible(By.cssSelector(PROGRESS_BAR)).getAttribute("aria-valuenow")
+        assertEquals(EXPECTED_PERCENT, shown)
+    }
+
+    private companion object {
+        const val DEFAULT_WEB_URL = "https://ciunas-bennett.github.io/health-tracker-web"
+        const val NAME_PLACEHOLDER = "Name"
+        const val EMAIL_PLACEHOLDER = "Email"
+        const val PASSWORD_PLACEHOLDER = "Password"
+        const val NEW_PASSWORD_PLACEHOLDER = "At least 8 characters"
+        const val DURATION_MEASURE = "Duration (minutes)"
+        const val DURATION_TARGET = "300"
+        const val ACTIVITY_DESCRIPTION = "End to end run"
+        const val ACTIVITY_MINUTES = "60"
+        const val ACTIVITY_CALORIES = "200"
+        const val ACHIEVED_MINUTES = "60"
+        const val EXPECTED_PERCENT = "20"
+        const val PROGRESS_BAR = ".progress[role='progressbar']"
+
+        /** The format a `datetime-local` input holds, to the minute. */
+        fun asDateTimeInput(at: LocalDateTime): String =
+            at.withSecond(0).withNano(0).format(DateTimeFormatter.ofPattern("yyyy-MM-dd'T'HH:mm"))
+    }
+}
