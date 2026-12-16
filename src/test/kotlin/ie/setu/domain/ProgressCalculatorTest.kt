@@ -199,4 +199,23 @@ class ProgressCalculatorTest {
         // which lands exactly on the goal's end date
         assertEquals(0L, predicted.millis - ended.millis)
     }
+
+    @Test
+    fun `a zero target reports no progress instead of dividing by zero`() {
+        // validation rejects this at the API, but the calculator must stay total
+        val progress = calc(listOf(activity(duration = 100.0)), goal(target = 0.0))
+
+        assertEquals(0.0, progress.percentComplete, 1e-9)
+        assertEquals(0.0, progress.remaining, 1e-9)
+    }
+
+    @Test
+    fun `a goal ending exactly now has no days left and so no required rate`() {
+        val progress = calc(listOf(activity(duration = 100.0)), at = ended)
+
+        assertNull(progress.requiredRatePerDay, "there is no time left to catch up in")
+        assertFalse(progress.onTrack)
+        // the activity was inside the period and still counts
+        assertEquals(100.0, progress.achieved, 1e-9)
+    }
 }
