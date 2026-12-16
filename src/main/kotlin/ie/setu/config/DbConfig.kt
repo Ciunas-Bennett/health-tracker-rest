@@ -17,35 +17,26 @@ class DbConfig {
     fun getDbConnection(): Database {
 
         val rawHost = System.getenv("POSTGRESQL_HOST") ?: "localhost"
-        val pgHost = rawHost.substringAfterLast("://")
         val pgPort = System.getenv("POSTGRESQL_SERVICE_PORT") ?: "5432"
         val pgDatabase = System.getenv("POSTGRESQL_DATABASE") ?: ""
         val pgUser = System.getenv("POSTGRESQL_USER") ?: "sa"
         val pgPassword = System.getenv("POSTGRESQL_PASSWORD") ?: ""
+        val dataSource = dataSourceFor(rawHost, pgPort, pgDatabase)
 
         try {
-            logger.info { "Starting DB Connection...PGHOST: $pgHost" }
-
-            if (pgHost == "localhost"){
-                logger.info { "Using local h2 instance for development." }
-                database = Database.connect(
-                    url = "jdbc:h2:mem:test;DB_CLOSE_DELAY=-1",
-                    driver = "org.h2.Driver",
-                    user = pgUser,
-                    password = pgPassword
-                )
-            } else {
+            logger.info { "Starting DB Connection...PGHOST: ${rawHost.substringAfterLast("://")}" }
+            if (dataSource.isPostgres) {
                 logger.info { "Using remote PostgreSQL instance." }
-                // JDBC connection string format
-                val dbUrl = "jdbc:postgresql://$rawHost:$pgPort/$pgDatabase"
-
-                database = Database.connect(
-                    url = dbUrl,
-                    driver = "org.postgresql.Driver",
-                    user = pgUser,
-                    password = pgPassword
-                )
+            } else {
+                logger.info { "Using local h2 instance for development." }
             }
+
+            database = Database.connect(
+                url = dataSource.url,
+                driver = dataSource.driver,
+                user = pgUser,
+                password = pgPassword
+            )
 
             // Additive-only schema migration: creates missing tables and
             // columns (e.g. users.password_hash) without touching existing data.
@@ -60,7 +51,7 @@ class DbConfig {
 
         } catch (e: PSQLException) {
             logger.error(e) { "Error in DB Connection: ${e.message}" }
-            logger.info { "Env vars used: host=$pgHost, port=$pgPort, user=$pgUser, db=$pgDatabase" }
+            logger.info { "Env vars used: host=$rawHost, port=$pgPort, user=$pgUser, db=$pgDatabase" }
         }
 
         return database
