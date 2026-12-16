@@ -2,11 +2,13 @@ package ie.setu.controllers
 
 import ie.setu.auth.currentUser
 import ie.setu.domain.Goal
+import ie.setu.domain.GoalProgress
 import ie.setu.domain.GoalRequest
 import ie.setu.domain.GoalResponse
 import ie.setu.domain.GoalValidator
 import ie.setu.domain.toResponse
 import ie.setu.domain.repository.GoalDAO
+import ie.setu.services.ProgressService
 import ie.setu.utils.parseJsonBody
 import io.javalin.http.Context
 import io.javalin.http.HttpStatus
@@ -24,7 +26,10 @@ import io.javalin.openapi.OpenApiResponse
  * updates and deletes their own goals. Newly added goals are always assigned
  * to the authenticated user.
  */
-class GoalController(private val goalDAO: GoalDAO = GoalDAO()) {
+class GoalController(
+    private val goalDAO: GoalDAO = GoalDAO(),
+    private val progressService: ProgressService = ProgressService()
+) {
 
     /**
      * Returns the authenticated user's goals, each with its computed period
@@ -250,6 +255,53 @@ class GoalController(private val goalDAO: GoalDAO = GoalDAO()) {
                 goalDAO.delete(goal.id)
                 ctx.status(HttpStatus.NO_CONTENT)
             }
+        }
+    }
+
+    /**
+     * Returns the live progress of the goal identified by the `goal-id` path
+     * parameter, provided it belongs to the authenticated user. Progress is
+     * derived from the user's current activity data on every request, so it
+     * always reflects the latest recordings.
+     *
+     * Responds with 404 if the goal does not exist, 403 if it belongs to
+     * another user, otherwise 200.
+     */
+    @OpenApi(
+        path = "/api/goals/{goal-id}/progress",
+        methods = [HttpMethod.GET],
+        summary = "Get the live progress of a goal (own goals only)",
+        operationId = "getGoalProgress",
+        tags = ["Goals"],
+        pathParams = [
+            OpenApiParam(name = "goal-id", type = Int::class, required = true, description = "The goal ID")
+        ],
+        responses = [
+            OpenApiResponse(
+                status = "200",
+                content = [OpenApiContent(from = GoalProgress::class)],
+                description = "Achieved, remaining, percent complete, rates, on-track state and prediction"
+            ),
+            OpenApiResponse(status = "400", description = "The goal id is not a number"),
+            OpenApiResponse(status = "403", description = "The goal belongs to another user"),
+            OpenApiResponse(status = "404", description = "Goal not found")
+        ]
+    )
+    fun getGoalProgress(ctx: Context) {
+        val goalId = ctx.pathParam("goal-id").toIntOrNull()
+        if (goalId == null) {
+            ctx.status(HttpStatus.BAD_REQUEST)
+                .json(mapOf("message" to "The goal id must be a number"))
+            return
+        }
+        val goal = goalDAO.findByGoalId(goalId)
+        when {
+            goal == null -> ctx.status(HttpStatus.NOT_FOUND)
+            goal.userId != ctx.currentUser.id ->
+                ctx.status(HttpStatus.FORBIDDEN).json(
+                    mapOf("message" to "You can only access your own goals")
+                )
+            else -> ctx.status(HttpStatus.OK).json(progressService.progressFor(goal))
         }
     }
 

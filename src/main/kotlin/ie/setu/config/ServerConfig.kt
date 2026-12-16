@@ -198,12 +198,17 @@ class ServerConfig(private val jwtSecret: String = jwtSecretFromEnv()) {
                         )
                 config.routes.patch("/api/activities/{activity-id}", activityController::updateActivity, ApiRole.USER)
         
-                //GOALS - API CRUD (authenticated; owner-scoped in the controller)
-                config.routes.get("/api/goals", goalController::getGoals, ApiRole.USER)
-                config.routes.post("/api/goals", goalController::addGoal, ApiRole.USER)
-                config.routes.get("/api/goals/{goal-id}", goalController::getGoalByGoalId, ApiRole.USER)
-                config.routes.patch("/api/goals/{goal-id}", goalController::updateGoal, ApiRole.USER)
-                config.routes.delete("/api/goals/{goal-id}", goalController::deleteGoal, ApiRole.USER)
+                        //GOALS - API CRUD (authenticated; owner-scoped in the controller)
+                        config.routes.get("/api/goals", goalController::getGoals, ApiRole.USER)
+                        config.routes.post("/api/goals", goalController::addGoal, ApiRole.USER)
+                        config.routes.get("/api/goals/{goal-id}", goalController::getGoalByGoalId, ApiRole.USER)
+                        config.routes.get(
+            "/api/goals/{goal-id}/progress",
+            goalController::getGoalProgress,
+            ApiRole.USER
+        )
+                        config.routes.patch("/api/goals/{goal-id}", goalController::updateGoal, ApiRole.USER)
+                        config.routes.delete("/api/goals/{goal-id}", goalController::deleteGoal, ApiRole.USER)
 
         // Service info landing replacing the removed Vue home page
         config.routes.get("/") { ctx ->
