@@ -136,9 +136,11 @@ newman run postman/HealthTracker.postman_collection.json \
 ```
 
 Each run registers its own throwaway user and asserts as it goes (21 requests,
-35 assertions), so it is safe to repeat. `baseUrl` in the environment points it
-at the deployment instead of `localhost:8080`; the collection also imports into
-Postman itself.
+35 assertions), so it is safe to repeat. The environment targets a server on
+`http://localhost:8080`; to run it against the deployment, set `baseUrl` to
+`https://health-tracker-rest-agile-26-ciunas-bennett.apps.ocp-rh-ai.waltoninstitute.ie`
+and allow that host's self-signed certificate in Postman. The collection also
+imports into Postman itself.
 
 Coverage is measured on every build. The report is written to
 `target/site/jacoco`, and `mvn verify` fails below **95% line / 85% branch**
