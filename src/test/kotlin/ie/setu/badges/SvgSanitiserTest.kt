@@ -105,6 +105,7 @@ class SvgSanitiserTest {
     @Test
     fun `an empty or oversized document is rejected`() {
         assertNull(SvgSanitiser.sanitise("<svg></svg>"))
+        assertNull(SvgSanitiser.sanitise("<svg>   </svg>"), "whitespace is not artwork")
 
         val oversized = "<svg>" + "<g></g>".repeat(1000) + "</svg>"
         assertNull(SvgSanitiser.sanitise(oversized))

@@ -56,7 +56,7 @@ object SvgSanitiser {
             ?: return null
         stripAttributes(root)
         sanitiseChildren(root)
-        return if (root.hasChildNodes()) serialise(root) else null
+        return if (hasGraphicalContent(root)) serialise(root) else null
     }
 
     private fun sanitiseChildren(parent: Element) {
@@ -72,6 +72,9 @@ object SvgSanitiser {
             }
         }
     }
+
+    /** A blank `<svg> </svg>` has child nodes but nothing to draw, so it is no badge. */
+    private fun hasGraphicalContent(root: Element): Boolean = root.getElementsByTagName("*").length > 0
 
     private fun stripAttributes(element: Element) {
         val attributes = element.attributes
