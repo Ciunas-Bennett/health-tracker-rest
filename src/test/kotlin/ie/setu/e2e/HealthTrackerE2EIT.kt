@@ -117,11 +117,13 @@ class HealthTrackerE2EIT {
     }
 
     /**
-     * 60 minutes against a 300-minute goal started yesterday is 20%, and the
-     * panel has to show the activity's contribution without a refresh.
+     * 60 minutes against a 300-minute goal started yesterday is 20%. The goal
+     * is opened through the application's own links rather than by URL: a
+     * reload would hide a panel that only refreshed on page load.
      */
     private fun assertProgressReflectsTheActivity(browser: WebDriver, goalId: String) {
-        browser.get("$webUrl/goals/$goalId")
+        browser.click(By.linkText("Goals"))
+        browser.click(By.cssSelector(".list-group-item a[href$='/$goalId']"))
 
         // the accessible value sits on the progress wrapper, not the filled bar
         browser.waitForAttribute(By.cssSelector(PROGRESS_BAR), "aria-valuenow", EXPECTED_PERCENT)
