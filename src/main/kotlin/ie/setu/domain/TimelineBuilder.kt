@@ -75,8 +75,11 @@ object TimelineBuilder {
         } else {
             goalStart
         }
-        val totalDays = Days.daysBetween(start, goalEnd).days + 1
-        val requiredPerDay = goal.target / totalDays
+        // the pace is defined over the FULL goal span, even when the
+        // displayed window is clipped - including the omitted days in the
+        // cumulative required index keeps the series consistent
+        val totalDaysFullSpan = Days.daysBetween(goalStart, goalEnd).days + 1
+        val requiredPerDay = goal.target / totalDaysFullSpan
         val today = now.toLocalDate()
 
         // inside the goal period, and never after "now" - not even later today
@@ -92,7 +95,7 @@ object TimelineBuilder {
             goal.measure,
             eligible.filter { it.started.toLocalDate().isBefore(start) }
         )
-        var dayIndex = 0
+        var dayIndex = Days.daysBetween(goalStart, start).days
         val points = mutableListOf<GoalTimelinePoint>()
         var day = start
         while (!day.isAfter(goalEnd)) {
