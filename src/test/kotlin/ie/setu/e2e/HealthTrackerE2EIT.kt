@@ -78,12 +78,29 @@ class HealthTrackerE2EIT {
             logActivitiesForStreak(browser)
             browser.click(By.linkText("Badges"))
 
-            browser.waitForVisible(By.cssSelector(".badge-art svg"), BADGE_TIMEOUT)
+            waitForBadgeArtwork(browser)
             browser.waitForText(By.tagName("body"), "-day streak")
         } catch (failure: WebDriverException) {
             captureFailure(browser)
             throw failure
         }
+    }
+
+    /**
+     * Generation is asynchronous, and the page shows the badges that exist when
+     * it loads, so the journey reloads until one appears rather than pretending
+     * a single load can see it.
+     */
+    private fun waitForBadgeArtwork(browser: WebDriver) {
+        val deadline = System.currentTimeMillis() + BADGE_TIMEOUT.toMillis()
+        while (System.currentTimeMillis() < deadline) {
+            browser.navigate().refresh()
+            if (browser.findElements(By.cssSelector(".badge-art svg")).isNotEmpty()) {
+                return
+            }
+            Thread.sleep(REFRESH_MILLIS)
+        }
+        throw AssertionError("no badge artwork appeared within $BADGE_TIMEOUT")
     }
 
     /** One activity on each of the last three days, which is the first milestone. */
@@ -190,6 +207,7 @@ class HealthTrackerE2EIT {
         const val EXPECTED_PERCENT = "20"
         const val STREAK_DAYS = 3
         val BADGE_TIMEOUT: Duration = Duration.ofSeconds(60)
+        const val REFRESH_MILLIS = 1000L
         const val PROGRESS_BAR = ".progress[role='progressbar']"
 
         /** The format a `datetime-local` input holds, to the minute. */
