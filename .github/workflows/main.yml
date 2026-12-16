@@ -175,3 +175,31 @@ jobs:
     - name: Check deployment status
       run: |
         oc rollout status deployment/health-tracker-rest
+
+  e2e:
+    name: End-to-End Tests
+    needs: [deploy]
+    # the suite drives the web client, which talks to the deployment, so it
+    # runs once the new revision is serving and only for main
+    if: github.ref == 'refs/heads/main' && github.event_name == 'push'
+    runs-on: ubuntu-latest
+
+    steps:
+    - uses: actions/checkout@v4
+    - uses: actions/setup-java@v4
+      with:
+        distribution: 'temurin'
+        java-version: '17'
+        cache: 'maven'
+
+    # the runner ships Chrome; Selenium Manager fetches the matching driver
+    - name: Drive the deployed app through the user journey
+      run: mvn -B -Pe2e test-compile failsafe:integration-test failsafe:verify
+
+    - name: Upload the page capture from a failed run
+      if: failure()
+      uses: actions/upload-artifact@v4
+      with:
+        name: e2e-failure
+        path: target/e2e-failure.txt
+        if-no-files-found: ignore

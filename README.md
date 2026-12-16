@@ -106,6 +106,24 @@ mvn verify     # the suite, the JaCoCo coverage gate and detekt
 | `controllers/*MockTest` | unit tests with MockK |
 | `domain/*PropertyTest` | property-based tests with Kotest |
 
+### Browser end-to-end tests
+
+The Selenium suite drives the deployed web client through the whole journey —
+register, log back in, create a goal, log an activity and watch the progress
+panel account for it:
+
+```bash
+mvn -Pe2e test-compile failsafe:integration-test failsafe:verify
+```
+
+The UI lives in the [health-tracker-web](https://github.com/Ciunas-Bennett/health-tracker-web)
+repository, so the suite runs against the deployment rather than a locally
+started page: `E2E_WEB_URL` retargets it (a local `npm run preview`, for
+instance) and `E2E_CHROME_BINARY` points it at a specific browser — Fedora
+installs Chromium, CI images ship Chrome. Every run registers a throwaway
+user, so repeated runs do not collide. A failed run writes the page it was
+looking at to `target/e2e-failure.txt`.
+
 Coverage is measured on every build. The report is written to
 `target/site/jacoco`, and `mvn verify` fails below **95% line / 85% branch**
 overall and **80% line per package** (the bootstrap classes — `App.kt` and the
