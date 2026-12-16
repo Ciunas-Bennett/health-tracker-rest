@@ -39,8 +39,14 @@ internal fun newDriver(): WebDriver {
 
 private fun WebDriver.waiter() = WebDriverWait(this, Duration.ofSeconds(WAIT_SECONDS))
 
-internal fun WebDriver.waitForVisible(by: By): WebElement =
-    waiter().until(ExpectedConditions.visibilityOfElementLocated(by))
+internal fun WebDriver.waitForVisible(by: By, timeout: Duration? = null): WebElement =
+    (timeout?.let { WebDriverWait(this, it) } ?: waiter())
+        .until(ExpectedConditions.visibilityOfElementLocated(by))
+
+/** Waits until the element is gone, e.g. a form that closes when it submits. */
+internal fun WebDriver.waitForInvisible(by: By) {
+    waiter().until(ExpectedConditions.invisibilityOfElementLocated(by))
+}
 
 internal fun WebDriver.click(by: By) {
     waitForVisible(by).click()

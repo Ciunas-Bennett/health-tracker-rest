@@ -6,6 +6,7 @@ import org.junit.jupiter.api.Test
 import org.openqa.selenium.By
 import org.openqa.selenium.WebDriver
 import org.openqa.selenium.WebDriverException
+import java.time.Duration
 import java.time.LocalDateTime
 import java.time.format.DateTimeFormatter
 
@@ -59,6 +60,47 @@ class HealthTrackerE2EIT {
         snapshot.writeText(
             "url: ${browser.currentUrl}\n\n" + browser.findElement(By.tagName("body")).text
         )
+    }
+
+    /**
+     * The badge feature end to end: three consecutive days earn the first
+     * milestone, and the badges page has to render it. Generation runs in the
+     * background and takes the model up to ~30s on a cold CPU, hence the
+     * longer wait (a locally started API falls back to the template at once).
+     */
+    @Test
+    fun `three days in a row earn a badge that the badges page renders`() {
+        val browser = newDriver()
+        driver = browser
+
+        try {
+            registerNewUser(browser)
+            logActivitiesForStreak(browser)
+            browser.click(By.linkText("Badges"))
+
+            browser.waitForVisible(By.cssSelector(".badge-art svg"), BADGE_TIMEOUT)
+            browser.waitForText(By.tagName("body"), "-day streak")
+        } catch (failure: WebDriverException) {
+            captureFailure(browser)
+            throw failure
+        }
+    }
+
+    /** One activity on each of the last three days, which is the first milestone. */
+    private fun logActivitiesForStreak(browser: WebDriver) {
+        browser.click(By.linkText("Activities"))
+        repeat(STREAK_DAYS) { daysAgo ->
+            browser.click(By.xpath("//button[@aria-label='Log activity']"))
+            browser.type(By.id("new-activity-description"), ACTIVITY_DESCRIPTION)
+            browser.setDateTime(
+                By.id("new-activity-started"),
+                asDateTimeInput(LocalDateTime.now().minusDays(daysAgo.toLong()))
+            )
+            browser.type(By.id("new-activity-duration"), ACTIVITY_MINUTES)
+            browser.type(By.id("new-activity-calories"), ACTIVITY_CALORIES)
+            browser.click(submitButton())
+            browser.waitForInvisible(By.id("new-activity-description"))
+        }
     }
 
     /** Registering signs the new user in, which the navigation confirms. */
@@ -146,6 +188,8 @@ class HealthTrackerE2EIT {
         const val ACTIVITY_CALORIES = "200"
         const val ACHIEVED_MINUTES = "60"
         const val EXPECTED_PERCENT = "20"
+        const val STREAK_DAYS = 3
+        val BADGE_TIMEOUT: Duration = Duration.ofSeconds(60)
         const val PROGRESS_BAR = ".progress[role='progressbar']"
 
         /** The format a `datetime-local` input holds, to the minute. */
