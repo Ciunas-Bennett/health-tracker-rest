@@ -1,6 +1,7 @@
 package ie.setu.domain
 
 import org.joda.time.DateTime
+import org.joda.time.Days
 import org.joda.time.LocalDate
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertTrue
@@ -129,6 +130,26 @@ class TimelineBuilderTest {
         // the 2025 activity is outside the clipped window but still achieved
         assertEquals(15.0, timeline.points.first().cumulativeAchieved, 0.001)
         assertEquals(TimelineBuilder.MAX_GOAL_TIMELINE_DAYS, timeline.points.size)
+    }
+
+    @Test
+    fun `a clipped timeline keeps the required pace of the full goal span`() {
+        val longGoal = goal().copy(
+            started = DateTime.parse("2025-01-01T00:00:00Z"),
+            ended = DateTime.parse("2026-12-11T00:00:00Z")
+        )
+        val timeline = TimelineBuilder.goalTimeline(longGoal, emptyList(), now)
+
+        val firstDate = LocalDate.parse(timeline.points.first().date)
+        val fullSpanDays = Days.daysBetween(
+            longGoal.started.toLocalDate(), longGoal.ended.toLocalDate()
+        ).days + 1
+        val elapsedDays = Days.daysBetween(longGoal.started.toLocalDate(), firstDate).days + 1
+        assertEquals(
+            longGoal.target * elapsedDays / fullSpanDays,
+            timeline.points.first().cumulativeRequired,
+            0.001
+        )
     }
 
     @Test
