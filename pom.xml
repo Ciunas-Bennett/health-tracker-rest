@@ -29,6 +29,7 @@
         <jjwt.version>0.13.0</jjwt.version>
         <kotest.version>6.2.7</kotest.version>
         <kotlinx-coroutines.version>1.10.2</kotlinx-coroutines.version>
+        <jacoco.version>0.8.16</jacoco.version>
 
     </properties>
 
@@ -301,6 +302,78 @@
                         <include>*Test</include>
                     </includes>
                 </configuration>
+            </plugin>
+
+            <!-- coverage: the agent attaches to the test JVM, the report is
+                 written to target/site/jacoco and published to GitHub Pages
+                 by the coverage job (the check rules are declared with the
+                 rest of the testing plugins) -->
+            <plugin>
+                <groupId>org.jacoco</groupId>
+                <artifactId>jacoco-maven-plugin</artifactId>
+                <version>${jacoco.version}</version>
+                <executions>
+                    <execution>
+                        <id>prepare-agent</id>
+                        <goals>
+                            <goal>prepare-agent</goal>
+                        </goals>
+                    </execution>
+                    <execution>
+                        <id>report</id>
+                        <phase>verify</phase>
+                        <goals>
+                            <goal>report</goal>
+                        </goals>
+                    </execution>
+                    <execution>
+                        <id>check</id>
+                        <phase>verify</phase>
+                        <goals>
+                            <goal>check</goal>
+                        </goals>
+                        <configuration>
+                            <!-- AppKt.main and the config package are process bootstrap:
+                                 they can only be exercised by starting the service, so the
+                                 E2E run covers them and the unit-coverage gate leaves them
+                                 out. Thresholds sit just under the current figures so the
+                                 rules are a regression gate, not a tripwire. -->
+                            <excludes>
+                                <exclude>ie/setu/AppKt*</exclude>
+                                <exclude>ie/setu/config/*</exclude>
+                            </excludes>
+                            <rules>
+                                <rule>
+                                    <element>BUNDLE</element>
+                                    <limits>
+                                        <limit>
+                                            <counter>LINE</counter>
+                                            <value>COVEREDRATIO</value>
+                                            <minimum>0.95</minimum>
+                                        </limit>
+                                        <limit>
+                                            <counter>BRANCH</counter>
+                                            <value>COVEREDRATIO</value>
+                                            <minimum>0.85</minimum>
+                                        </limit>
+                                    </limits>
+                                </rule>
+                                <!-- the rubric's ">= 80% line coverage on the packages
+                                     this project extended", enforced per package -->
+                                <rule>
+                                    <element>PACKAGE</element>
+                                    <limits>
+                                        <limit>
+                                            <counter>LINE</counter>
+                                            <value>COVEREDRATIO</value>
+                                            <minimum>0.80</minimum>
+                                        </limit>
+                                    </limits>
+                                </rule>
+                            </rules>
+                        </configuration>
+                    </execution>
+                </executions>
             </plugin>
 
             <plugin>
