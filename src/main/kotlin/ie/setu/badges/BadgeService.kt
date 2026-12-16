@@ -7,6 +7,7 @@ import ie.setu.domain.repository.ActivityDAO
 import ie.setu.domain.repository.BadgeDAO
 import io.github.oshai.kotlinlogging.KotlinLogging
 import org.joda.time.LocalDate
+import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.Executor
 import java.util.concurrent.Executors
 
@@ -31,21 +32,24 @@ class BadgeService(
     private val executor: Executor = backgroundExecutor()
 ) {
 
+    /** Users with a check queued or running, so repeated reads queue one check. */
+    private val inFlight = ConcurrentHashMap.newKeySet<Int>()
+
+    /** Queues the check for the user's current streak and returns immediately. */
+    fun checkForNewBadges(userId: Int) = schedule(userId)
+
     /**
-     * Queues the check for the user's current streak and returns immediately.
+     * Reconciles on read: a milestone the user has reached but was never
+     * awarded is queued now.
      *
-     * A badge is a bonus, never a precondition: whatever happens in the
-     * background - no database table, no model, a broken answer - activity
-     * logging has already succeeded and must not be affected.
+     * Two ways that happens, both real: activities logged before the feature
+     * existed never triggered a check, and a check queued in memory is lost if
+     * the pod is replaced before it runs. The badges page calls this, so
+     * opening it repairs those, and the page shows the result on its next load.
      */
-    @Suppress("TooGenericExceptionCaught")
-    fun checkForNewBadges(userId: Int) {
-        executor.execute {
-            try {
-                awardReachedMilestones(userId)
-            } catch (e: Exception) {
-                logger.warn(e) { "The badge check failed for user $userId" }
-            }
+    fun ensureBadges(userId: Int) {
+        if (!inFlight.contains(userId) && hasUnawardedMilestone(userId)) {
+            schedule(userId)
         }
     }
 
@@ -57,8 +61,37 @@ class BadgeService(
             .mapNotNull { award(userId, it) }
     }
 
+    private fun hasUnawardedMilestone(userId: Int): Boolean {
+        val reached = BadgeMilestones.reachedBy(streakOf(userId))
+        return reached.any { !badgeDAO.existsFor(userId, it) }
+    }
+
+    private fun streakOf(userId: Int): Int =
+        StreakCalculator.currentStreak(activityDates(userId))
+
     private fun activityDates(userId: Int): List<LocalDate> =
         activityDAO.findByUserId(userId).map { it.started.toLocalDate() }
+
+    /**
+     * A badge is a bonus, never a precondition: whatever happens in the
+     * background - no database table, no model, a broken answer - activity
+     * logging has already succeeded and must not be affected.
+     */
+    @Suppress("TooGenericExceptionCaught")
+    private fun schedule(userId: Int) {
+        if (!inFlight.add(userId)) {
+            return
+        }
+        executor.execute {
+            try {
+                awardReachedMilestones(userId)
+            } catch (e: Exception) {
+                logger.warn(e) { "The badge check failed for user $userId" }
+            } finally {
+                inFlight.remove(userId)
+            }
+        }
+    }
 
     private fun award(userId: Int, streakDays: Int): Badge? {
         val template = TemplateBadge.forStreak(streakDays)

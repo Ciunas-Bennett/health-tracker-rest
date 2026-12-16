@@ -32,7 +32,7 @@ class ServerConfig(private val jwtSecret: String = jwtSecretFrom(System.getenv("
     // one shared instance: the background queue for badge generation is a
     // single thread, and two of them would compete for the same CPUs
     private val badgeService = BadgeService()
-    private val userController = UserController()
+    private val userController = UserController(badgeService = badgeService)
     private val activityController = ActivityController(badgeService = badgeService)
     private val goalController = GoalController()
     private val timelineController = TimelineController()

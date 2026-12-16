@@ -178,6 +178,48 @@ class BadgeServiceTest {
     }
 
     @Test
+    fun `ensureBadges queues a check when a reached milestone has no badge yet`() {
+        every { activityDAO.findByUserId(userId) } returns
+            activitiesOn(today, today.minusDays(1), today.minusDays(2))
+        every { badgeDAO.existsFor(userId, any()) } returns false
+        every { badgeDAO.save(any()) } returns 1
+
+        service { generated }.ensureBadges(userId)
+
+        // the inline executor runs the queued check, so the badge is stored
+        verify { badgeDAO.save(match { it.streakDays == 3 }) }
+    }
+
+    @Test
+    fun `ensureBadges does not queue anything when every reached milestone is awarded`() {
+        every { activityDAO.findByUserId(userId) } returns
+            activitiesOn(today, today.minusDays(1), today.minusDays(2))
+        every { badgeDAO.existsFor(userId, any()) } returns true
+        var generations = 0
+
+        service {
+            generations++
+            generated
+        }.ensureBadges(userId)
+
+        assertEquals(0, generations)
+        verify(exactly = 0) { badgeDAO.save(any()) }
+    }
+
+    @Test
+    fun `ensureBadges does not queue anything for a streak below the first milestone`() {
+        every { activityDAO.findByUserId(userId) } returns activitiesOn(today)
+        var generations = 0
+
+        service {
+            generations++
+            generated
+        }.ensureBadges(userId)
+
+        assertEquals(0, generations)
+    }
+
+    @Test
     fun `the background check never lets a failure reach activity logging`() {
         every { activityDAO.findByUserId(userId) } throws IllegalStateException("no badge table here")
 

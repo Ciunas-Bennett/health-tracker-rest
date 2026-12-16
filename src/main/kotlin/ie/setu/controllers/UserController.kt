@@ -3,6 +3,7 @@ package ie.setu.controllers
 import com.fasterxml.jackson.module.kotlin.jacksonObjectMapper
 import com.fasterxml.jackson.module.kotlin.readValue
 import ie.setu.auth.currentUser
+import ie.setu.badges.BadgeService
 import ie.setu.domain.Badge
 import ie.setu.domain.User
 import ie.setu.domain.repository.BadgeDAO
@@ -30,7 +31,8 @@ private val logger = KotlinLogging.logger {}
  */
 class UserController(
     private val userDao: UserDAO = UserDAO(),
-    private val badgeDAO: BadgeDAO = BadgeDAO()
+    private val badgeDAO: BadgeDAO = BadgeDAO(),
+    private val badgeService: BadgeService = BadgeService()
 ) {
 
     @OpenApi(
@@ -242,6 +244,10 @@ class UserController(
             ctx.status(HttpStatus.FORBIDDEN).json(mapOf("message" to "You can only view your own badges"))
             return
         }
+        // a milestone that was reached but never generated (activity logged
+        // before the feature existed, or a check lost to a pod restart) is
+        // queued here; the page shows it on its next load
+        badgeService.ensureBadges(userId)
         ctx.status(HttpStatus.OK).json(badgeDAO.findByUserId(userId))
     }
 
