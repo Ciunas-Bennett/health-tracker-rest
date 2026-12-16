@@ -151,7 +151,11 @@ service). The report for `main` is published at
 
 - **`main.yml`** (push to `main`): build → Dokka docs → tests + coverage gate → deploy to OpenShift via S2I (also sets `WEB_ORIGIN` on the deployment) → publish the coverage report to GitHub Pages.
 - **`detekt.yml`** (PRs): static analysis gate.
-- Pull requests are reviewed by [CodeRabbit](https://coderabbit.ai).
+- AI code review: the CodeRabbit GitHub App reviewed pull requests during
+  Phases 0–5; its free plan now requires a repository with 10+ stars, so the
+  same reviewer runs locally before each push
+  (`coderabbit review --committed --base main --gate major`). The findings and
+  the responses are recorded in [`docs/AI_REVIEW_LOG.md`](docs/AI_REVIEW_LOG.md).
 
 The coverage site uses GitHub Pages with the *GitHub Actions* source, so the
 repository needs Settings → Pages → Source = "GitHub Actions" enabled once.
