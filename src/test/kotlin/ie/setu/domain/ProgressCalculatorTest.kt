@@ -179,6 +179,16 @@ class ProgressCalculatorTest {
     //--------------------------------------------------------------
 
     @Test
+    fun `a projection beyond the hundred-year limit is not attempted`() {
+        // 0.05 min over 10 elapsed days -> 0.005/day; ~59990 days remain -
+        // beyond the horizon, so no prediction rather than an overflow
+        val progress = calc(listOf(activity(duration = 0.05)))
+
+        assertNull(progress.predictedCompletion)
+        assertEquals(0.005, progress.currentRatePerDay, 1e-9)
+    }
+
+    @Test
     fun `prediction projects remaining target at the current rate`() {
         // 100 achieved in 10 days -> 10/day; 200 remaining -> 20 days from now
         val progress = calc(listOf(activity(duration = 100.0)))
