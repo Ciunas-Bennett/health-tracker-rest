@@ -15,6 +15,7 @@ import org.jetbrains.exposed.sql.Database
 import org.jetbrains.exposed.sql.SchemaUtils
 import org.jetbrains.exposed.sql.transactions.transaction
 import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertNull
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.BeforeAll
@@ -310,6 +311,125 @@ class GoalControllerTest {
         fun `deleting a goal that doesn't exist returns 404`() {
             val testUser = registerTestUser(origin)
             assertEquals(404, deleteGoal(9999, testUser.token).status)
+        }
+    }
+
+    //--------------------------------------------------------------
+    // Progress
+    //--------------------------------------------------------------
+
+    private fun getProgress(goalId: Int, token: String): HttpResponse<JsonNode> =
+        Unirest.get(origin + "/api/goals/$goalId/progress")
+            .header("Authorization", "Bearer $token")
+            .asJson()
+
+    private fun addActivity(token: String, duration: Double, startedIso: String): HttpResponse<JsonNode> =
+        Unirest.post(origin + "/api/activities")
+            .header("Authorization", "Bearer $token")
+            .body(
+                """{"id":0,"description":"activity","duration":$duration,""" +
+                """"calories":100,"started":"$startedIso","userId":0}"""
+            )
+            .asJson()
+
+    /** A goal running from 10 days ago to 20 days from now, targeting 300 duration minutes. */
+    private fun addActiveGoal(token: String): Int {
+        val started = java.time.Instant.now().minusSeconds(10 * 86400).toString()
+        val ended = java.time.Instant.now().plusSeconds(20 * 86400).toString()
+        return addGoal(token, started = started, ended = ended).body.`object`.getInt("id")
+    }
+
+    @Nested
+    inner class GoalProgressTests {
+
+        @Test
+        fun `progress for an active goal computes achieved, percent, remaining and on-track`() {
+            val testUser = registerTestUser(origin)
+            val goalId = addActiveGoal(testUser.token)
+            val activityAt = java.time.Instant.now().minusSeconds(5 * 86400).toString()
+            addActivity(testUser.token, duration = 150.0, startedIso = activityAt)
+
+            val response = getProgress(goalId, testUser.token)
+
+            assertEquals(200, response.status)
+            val progress = response.body.`object`
+            assertEquals(150.0, progress.getDouble("achieved"), 0.01)
+            assertEquals(50.0, progress.getDouble("percentComplete"), 0.01)
+            assertEquals(150.0, progress.getDouble("remaining"), 0.01)
+            assertEquals("ACTIVE", progress.getString("period"))
+            assertTrue(progress.getBoolean("onTrack")) // 15/day vs 7.5/day required
+            assertTrue(!progress.isNull("requiredRatePerDay"))
+            assertTrue(!progress.isNull("predictedCompletion"))
+        }
+
+        @Test
+        fun `progress reflects a newly added activity immediately`() {
+            val testUser = registerTestUser(origin)
+            val goalId = addActiveGoal(testUser.token)
+
+            val before = getProgress(goalId, testUser.token).body.`object`.getDouble("achieved")
+            assertEquals(0.0, before, 0.01)
+
+            addActivity(testUser.token, duration = 120.0,
+                startedIso = java.time.Instant.now().minusSeconds(86400).toString())
+
+            val after = getProgress(goalId, testUser.token).body.`object`.getDouble("achieved")
+            assertEquals(120.0, after, 0.01)
+        }
+
+        @Test
+        fun `activities outside the goal period do not count`() {
+            val testUser = registerTestUser(origin)
+            val goalId = addActiveGoal(testUser.token)
+            // 30 days ago - before the goal started (10 days ago)
+            addActivity(testUser.token, duration = 999.0,
+                startedIso = java.time.Instant.now().minusSeconds(30 * 86400).toString())
+
+            val progress = getProgress(goalId, testUser.token).body.`object`
+            assertEquals(0.0, progress.getDouble("achieved"), 0.01)
+        }
+
+        @Test
+        fun `progress for an expired goal has no required rate`() {
+            val testUser = registerTestUser(origin)
+            val started = java.time.Instant.now().minusSeconds(30 * 86400).toString()
+            val ended = java.time.Instant.now().minusSeconds(5 * 86400).toString()
+            val goalId = addGoal(testUser.token, started = started, ended = ended)
+                .body.`object`.getInt("id")
+
+            val progress = getProgress(goalId, testUser.token).body.`object`
+            assertEquals("EXPIRED", progress.getString("period"))
+            assertTrue(progress.isNull("requiredRatePerDay"))
+            assertFalse(progress.getBoolean("onTrack"))
+        }
+
+        @Test
+        fun `progress for another user's goal returns 403`() {
+            val testUser = registerTestUser(origin)
+            val other = registerTestUser(origin, name = "Other User")
+            val goalId = addActiveGoal(other.token)
+
+            assertEquals(403, getProgress(goalId, testUser.token).status)
+        }
+
+        @Test
+        fun `progress for a goal that does not exist returns 404`() {
+            val testUser = registerTestUser(origin)
+            assertEquals(404, getProgress(9999, testUser.token).status)
+        }
+
+        @Test
+        fun `progress with a non-numeric goal id returns 400`() {
+            val testUser = registerTestUser(origin)
+            val response = Unirest.get(origin + "/api/goals/not-a-number/progress")
+                .header("Authorization", "Bearer ${testUser.token}")
+                .asString()
+            assertEquals(400, response.status)
+        }
+
+        @Test
+        fun `progress without a token returns 401`() {
+            assertEquals(401, Unirest.get(origin + "/api/goals/1/progress").asString().status)
         }
     }
 }
