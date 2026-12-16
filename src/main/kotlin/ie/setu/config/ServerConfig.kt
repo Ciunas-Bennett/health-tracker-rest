@@ -21,28 +21,10 @@ import io.javalin.openapi.plugin.OpenApiPlugin
 import io.javalin.openapi.plugin.redoc.ReDocPlugin
 import io.javalin.openapi.plugin.swagger.SwaggerPlugin
 import io.jsonwebtoken.JwtException
-import java.util.UUID
-
-private const val DEFAULT_PORT = 8080
-private const val DEFAULT_WEB_ORIGIN = "http://localhost:5173"
 
 private val logger = KotlinLogging.logger {}
 
-/**
- * The token-signing secret. In production it comes from the JWT_SECRET
- * environment variable (at least 32 characters); without it a random secret
- * is generated per start, so tokens are invalidated on restart (development).
- */
-private fun jwtSecretFromEnv(): String {
-    val secret = System.getenv("JWT_SECRET")
-    if (secret != null) {
-        return secret
-    }
-    logger.warn { "JWT_SECRET not set - using a random development secret; tokens are invalidated on restart" }
-    return UUID.randomUUID().toString() + UUID.randomUUID()
-}
-
-class ServerConfig(private val jwtSecret: String = jwtSecretFromEnv()) {
+class ServerConfig(private val jwtSecret: String = jwtSecretFrom(System.getenv("JWT_SECRET"))) {
 
     private val userDAO = UserDAO()
     private val jwtService = JwtService(jwtSecret)
@@ -52,12 +34,7 @@ class ServerConfig(private val jwtSecret: String = jwtSecretFromEnv()) {
     private val timelineController = TimelineController()
     private val authController = AuthController(userDAO, jwtService)
 
-    private fun getRemoteAssignedPort(): Int {
-        val remotePort = System.getenv("PORT")
-        return if (remotePort != null) {
-            Integer.parseInt(remotePort)
-        } else DEFAULT_PORT
-    }
+    private fun getRemoteAssignedPort(): Int = portFrom(System.getenv("PORT"))
 
     fun startJavalinService(port: Int = getRemoteAssignedPort()): Javalin {
 
@@ -149,16 +126,9 @@ class ServerConfig(private val jwtSecret: String = jwtSecretFromEnv()) {
         }
     }
 
-    // Comma-separated list of allowed origins, e.g. "https://ciunas-bennett.github.io,http://localhost:5173".
-    // Defaults to the Vite dev server origin when unset.
-    private fun webOrigins(): List<String> {
-        val webOrigin = System.getenv("WEB_ORIGIN")
-            ?: return listOf(DEFAULT_WEB_ORIGIN)
-        return webOrigin.split(",")
-            .map(String::trim)
-            .filter(String::isNotEmpty)
-            .ifEmpty { listOf(DEFAULT_WEB_ORIGIN) }
-    }
+    // Allowed origins come from the comma-separated WEB_ORIGIN value; unset
+    // means the Vite dev server only.
+    private fun webOrigins(): List<String> = webOriginsFrom(System.getenv("WEB_ORIGIN"))
 
     private fun registerRoutes(config: JavalinConfig) {
         // authentication endpoints (public)
@@ -185,21 +155,21 @@ class ServerConfig(private val jwtSecret: String = jwtSecretFromEnv()) {
             ApiRole.USER
         )
 
-                //ACTIVITIES - API CRUD (authenticated; owner-scoped in the controller)
-                config.routes.get("/api/activities", activityController::getAllActivities, ApiRole.USER)
-                config.routes.post("/api/activities", activityController::addActivity, ApiRole.USER)
-                        config.routes.get(
-                            "/api/activities/{activity-id}",
-                            activityController::getActivitiesByActivityId,
-                            ApiRole.USER
-                        )
-                        config.routes.delete(
-                            "/api/activities/{activity-id}",
-                            activityController::deleteActivityByActivityId,
-                            ApiRole.USER
-                        )
-                config.routes.patch("/api/activities/{activity-id}", activityController::updateActivity, ApiRole.USER)
-        
+        //ACTIVITIES - API CRUD (authenticated; owner-scoped in the controller)
+        config.routes.get("/api/activities", activityController::getAllActivities, ApiRole.USER)
+        config.routes.post("/api/activities", activityController::addActivity, ApiRole.USER)
+        config.routes.get(
+            "/api/activities/{activity-id}",
+            activityController::getActivitiesByActivityId,
+            ApiRole.USER
+        )
+        config.routes.delete(
+            "/api/activities/{activity-id}",
+            activityController::deleteActivityByActivityId,
+            ApiRole.USER
+        )
+        config.routes.patch("/api/activities/{activity-id}", activityController::updateActivity, ApiRole.USER)
+
         //GOALS - API CRUD (authenticated; owner-scoped in the controller)
         config.routes.get("/api/goals", goalController::getGoals, ApiRole.USER)
         config.routes.post("/api/goals", goalController::addGoal, ApiRole.USER)
