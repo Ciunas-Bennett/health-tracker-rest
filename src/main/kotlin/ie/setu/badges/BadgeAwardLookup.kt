@@ -16,11 +16,20 @@ internal class BadgeAwardLookup(
     private val badgeDAO: BadgeDAO
 ) {
 
-    fun streakOf(userId: Int, today: LocalDate = LocalDate.now()): Int =
-        StreakCalculator.currentStreak(activityDates(userId), today)
+    /**
+     * The best streak the user has ever had: a still-running streak counts, and
+     * so does one that lapsed before its badge was generated.
+     */
+    fun bestStreakOf(userId: Int, today: LocalDate = LocalDate.now()): Int {
+        val dates = activityDates(userId)
+        return maxOf(
+            StreakCalculator.currentStreak(dates, today),
+            StreakCalculator.longestStreak(dates)
+        )
+    }
 
-    fun hasUnawardedMilestone(userId: Int): Boolean {
-        val reached = BadgeMilestones.reachedBy(streakOf(userId))
+    fun hasUnawardedMilestone(userId: Int, today: LocalDate = LocalDate.now()): Boolean {
+        val reached = BadgeMilestones.reachedBy(bestStreakOf(userId, today))
         return reached.any { !badgeDAO.existsFor(userId, it) }
     }
 

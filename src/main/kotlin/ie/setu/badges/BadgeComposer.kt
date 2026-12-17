@@ -46,6 +46,12 @@ private const val CAPTION_FONT = 5.2
 private const val MAX_NAME_LENGTH = 18
 private const val SERIAL_FORMAT = "No. %04d"
 
+// attributes the model may set on its root that the emblem inherits
+private val INHERITED_ATTRIBUTES = listOf(
+    "fill", "stroke", "stroke-width", "opacity",
+    "font-family", "font-size", "font-weight", "text-anchor"
+)
+
 // the seed: which frame family a badge gets
 private const val USER_WEIGHT = 31
 private const val MILESTONE_WEIGHT = 7
@@ -153,6 +159,9 @@ object BadgeComposer {
         port.setAttribute("height", Geometry.format(ART_SIZE))
         port.setAttribute("viewBox", viewBox)
         port.setAttribute("preserveAspectRatio", "xMidYMid meet")
+        INHERITED_ATTRIBUTES.forEach { name ->
+            artworkRoot.getAttribute(name).takeIf { it.isNotBlank() }?.let { port.setAttribute(name, it) }
+        }
         val children = artworkRoot.childNodes
         for (index in 0 until children.length) {
             port.appendChild(document.importNode(children.item(index), true))

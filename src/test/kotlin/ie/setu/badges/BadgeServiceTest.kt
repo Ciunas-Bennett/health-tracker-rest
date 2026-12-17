@@ -210,7 +210,7 @@ class BadgeServiceTest {
         every { badgeDAO.existsFor(userId, any()) } returns false
         every { badgeDAO.save(any()) } returns 1
 
-        service { generated }.ensureBadges(userId)
+        service { generated }.ensureBadges(userId, today)
 
         verify { badgeDAO.save(match { it.streakDays == 3 }) }
     }
@@ -221,7 +221,7 @@ class BadgeServiceTest {
         every { badgeDAO.existsFor(userId, any()) } returns true
         var generations = 0
 
-        service { generations++; generated }.ensureBadges(userId)
+        service { generations++; generated }.ensureBadges(userId, today)
 
         assertEquals(0, generations)
         verify(exactly = 0) { badgeDAO.save(any()) }
@@ -232,9 +232,27 @@ class BadgeServiceTest {
         givenStreak(1)
         var generations = 0
 
-        service { generations++; generated }.ensureBadges(userId)
+        service { generations++; generated }.ensureBadges(userId, today)
 
         assertEquals(0, generations)
+    }
+
+    /**
+     * The bug this covers: reconciliation used to look only at the streak that
+     * is still running, so a 3-day run that ended last week - whose badge was
+     * lost to a restart, or predates the feature - could never be recovered.
+     */
+    @Test
+    fun `a lapsed streak still reconciles the milestone it earned`() {
+        givenOwner()
+        val lastWeek = (8..10).map { today.minusDays(it) }
+        every { activityDAO.findByUserId(userId) } returns activitiesOn(*lastWeek.toTypedArray())
+        every { badgeDAO.existsFor(userId, any()) } returns false
+        every { badgeDAO.save(any()) } returns 1
+
+        service { generated }.ensureBadges(userId, today)
+
+        verify { badgeDAO.save(match { it.streakDays == 3 }) }
     }
 
     @Test

@@ -65,6 +65,19 @@ class StreakCalculatorTest {
     }
 
     @Test
+    fun `the longest streak is found anywhere in the history`() {
+        val dates = listOf(
+            today.minusDays(20), today.minusDays(19), today.minusDays(18), today.minusDays(17),
+            today.minusDays(3)
+        )
+
+        assertEquals(4, StreakCalculator.longestStreak(dates))
+        assertEquals(4, StreakCalculator.longestStreak(dates + dates), "repeats do not inflate it")
+        assertEquals(0, StreakCalculator.longestStreak(emptyList()))
+        assertEquals(1, StreakCalculator.longestStreak(listOf(today.minusDays(40))))
+    }
+
+    @Test
     fun `an old streak does not leak into a new one`() {
         val dates = listOf(today, today.minusDays(1), today.minusDays(5), today.minusDays(6), today.minusDays(7))
 

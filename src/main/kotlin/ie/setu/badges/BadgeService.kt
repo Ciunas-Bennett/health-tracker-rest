@@ -42,7 +42,7 @@ class BadgeService(
     private val inFlight = ConcurrentHashMap.newKeySet<Int>()
     private val lookup = BadgeAwardLookup(activityDAO, badgeDAO)
 
-    /** Queues the check for the user's current streak and returns immediately. */
+    /** Queues the check for the user's streak and returns immediately. */
     fun checkForNewBadges(userId: Int) = schedule(userId)
 
     /**
@@ -54,15 +54,15 @@ class BadgeService(
      * the pod is replaced before it runs. The badges page calls this, so
      * opening it repairs those, and the page shows the result on its next load.
      */
-    fun ensureBadges(userId: Int) {
-        if (!inFlight.contains(userId) && lookup.hasUnawardedMilestone(userId)) {
-            schedule(userId)
+    fun ensureBadges(userId: Int, today: LocalDate = LocalDate.now()) {
+        if (!inFlight.contains(userId) && lookup.hasUnawardedMilestone(userId, today)) {
+            schedule(userId, today)
         }
     }
 
     /** Awards every milestone the user's streak has reached but not yet earned. */
     fun awardReachedMilestones(userId: Int, today: LocalDate = LocalDate.now()): List<Badge> {
-        val streak = lookup.streakOf(userId, today)
+        val streak = lookup.bestStreakOf(userId, today)
         return BadgeMilestones.reachedBy(streak)
             .filterNot { badgeDAO.existsFor(userId, it) }
             .mapNotNull { award(userId, it) }
@@ -74,13 +74,13 @@ class BadgeService(
      * logging has already succeeded and must not be affected.
      */
     @Suppress("TooGenericExceptionCaught")
-    private fun schedule(userId: Int) {
+    private fun schedule(userId: Int, today: LocalDate = LocalDate.now()) {
         if (!inFlight.add(userId)) {
             return
         }
         executor.execute {
             try {
-                awardReachedMilestones(userId)
+                awardReachedMilestones(userId, today)
             } catch (e: Exception) {
                 logger.warn(e) { "The badge check failed for user $userId" }
             } finally {
@@ -113,17 +113,27 @@ class BadgeService(
             tier = design.tier.label
         )
         val chosen = bestOf(request, design)
-        val artwork = SvgSanitiser.sanitise(chosen.svg) ?: TemplateBadge.SVG
-        val svg = BadgeComposer.compose(artwork, design) ?: return null
+        val svg = BadgeComposer.compose(chosen.svg, design) ?: return null
         return store(design, chosen, svg)
     }
 
-    /** @return the richest usable candidate, or the template when none is usable. */
+    /**
+     * @return the richest *usable* candidate, or the template when none is.
+     *
+     * Each candidate is sanitised before it is ranked: otherwise markup the
+     * sanitiser would reject can win on shape count and then send the award to
+     * the template while a perfectly good candidate was available.
+     */
     private fun bestOf(request: BadgeRequest, design: BadgeDesign): GeneratedBadge =
         (1..ATTEMPTS)
             .mapNotNull { generator.generate(request)?.let { BadgeText.validated(it, design) } }
+            .mapNotNull { candidate ->
+                SvgSanitiser.sanitise(candidate.svg)?.let { candidate.copy(svg = it) }
+            }
             .maxByOrNull { BadgeText.richness(it.svg) }
-            ?: TemplateBadge.forStreak(design.streakDays)
+            ?: TemplateBadge.forStreak(design.streakDays).let {
+                it.copy(svg = SvgSanitiser.sanitise(it.svg) ?: TemplateBadge.SVG)
+            }
 
     /** @return the stored badge, or null when that milestone is already awarded. */
     private fun store(design: BadgeDesign, chosen: GeneratedBadge, svg: String): Badge? {
