@@ -256,6 +256,33 @@ class BadgeServiceTest {
     }
 
     @Test
+    fun `an activity dated in the future does not earn a badge early`() {
+        givenOwner()
+        val future = (1..3).map { today.plusDays(it) }
+        every { activityDAO.findByUserId(userId) } returns activitiesOn(*future.toTypedArray())
+        every { badgeDAO.existsFor(userId, any()) } returns false
+        var generations = 0
+
+        val awarded = service { generations++; generated }.awardReachedMilestones(userId, today)
+
+        assertTrue(awarded.isEmpty())
+        assertEquals(0, generations)
+    }
+
+    @Test
+    fun `a three-day streak is not confused with a thirteen-day one`() {
+        givenOwner()
+        givenStreak(3)
+
+        // "13" contains "3": the milestone has to match as a whole number
+        val badge = service { generated.copy(title = "Marathon - 13-Day Streak") }
+            .awardReachedMilestones(userId, today).first()
+
+        assertTrue(badge.title.startsWith("Ciunas - "))
+        assertTrue(badge.title.contains("3-Day"))
+    }
+
+    @Test
     fun `the background check never lets a failure reach activity logging`() {
         every { activityDAO.findByUserId(userId) } throws IllegalStateException("no badge table here")
 
