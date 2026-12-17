@@ -29,4 +29,23 @@ object StreakCalculator {
         }
         return streak
     }
+
+    /**
+     * The longest run of consecutive days anywhere in the history.
+     *
+     * A badge is earned by the streak that happened, not by the streak that is
+     * still running: if a 3-day run ended last week and its badge was never
+     * generated (the feature did not exist, or a pod restart lost the queued
+     * check), the milestone was still reached and has to be recoverable.
+     */
+    fun longestStreak(activityDates: Collection<LocalDate>): Int {
+        val days = activityDates.distinct().sorted()
+        var longest = 0
+        var run = 0
+        days.forEachIndexed { index, day ->
+            run = if (index > 0 && day == days[index - 1].plusDays(1)) run + 1 else 1
+            longest = maxOf(longest, run)
+        }
+        return longest
+    }
 }
