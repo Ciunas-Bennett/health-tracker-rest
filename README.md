@@ -131,6 +131,26 @@ parsing), and a badge that fails validation - or a model that is down, slow or
 answers nonsense - falls back to a built-in template badge. The model server is
 only reachable through its in-cluster Service; there is no public Route.
 
+### How a badge is composed
+
+The model draws the centre emblem; the badge around it is composed in code,
+because a 1B model cannot be relied on for the parts that have to be right. For
+each badge the server derives the following from the user and the milestone:
+
+| Part | What it is | Why it is not left to the model |
+|---|---|---|
+| Frame family | medallion, hexagon, rosette or shield | guarantees two users never receive the same object |
+| Tier metal | bronze (3), silver (5), gold (7), platinum (10), obsidian (14+) | a 30-day badge must not look like a 3-day one |
+| Day marks | one mark per streak day, capped at 20 | encodes the streak in the badge itself |
+| Name plate | the owner's first name, a serial and the month it was minted | every model tested placed text badly - clipped, overlapping, or outside the frame |
+| Palette | one of eight, from the user id and the milestone | the models painted everything gold |
+
+The emblem is generated twice and the richer candidate is kept: output varies
+between a recognisable emblem and a blob, and a badge is generated once and
+cached, so the second attempt costs nothing at read time. The emblem is placed in
+its own clipped viewport, so an oversized shape cannot escape the frame or cover
+the name plate.
+
 ### Choosing the model
 
 The default was picked from measurements, not vibes. Six models that fit the
@@ -163,8 +183,20 @@ is acceptable because a badge is generated once and then cached.
 qwen2.5:1.5b stays the default: the same size as the model already proven in
 the pod, the best balance of correctness and variety, and nothing new to pull.
 The title no longer depends on it either - a title that does not name the
-streak is replaced by the template's, so a 3-day badge cannot claim to be a
-10-day one.
+streak and its owner is replaced, so a 3-day badge cannot claim to be a 10-day
+one.
+
+A **larger** model was measured too, because "use a bigger model" is the obvious
+answer to "the badges are not unique": on the same personalisation prompt,
+`qwen2.5:3b` produced valid badges but plainer artwork (3.6 element types against
+4.9, and it drew the owner's name in 4 of 9 attempts against 5 of 8), while
+`llama3.2:3b` made the most distinct badges and failed to produce parseable SVG
+in 4 of 9. Both also need more room than this namespace provides (about 2.5 GB
+resident for a 3B, and a volume larger than the 3 Gi claim). **Diffusion image
+models** (FLUX, Qwen-Image) were considered and rejected outright: they need a
+GPU, this cluster has none, they emit raster images rather than the SVG this
+feature renders and sanitises, and one 512x512 image on two CPU cores would take
+minutes and more memory than the pod has.
 
 ## Testing
 

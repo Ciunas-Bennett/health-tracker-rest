@@ -51,11 +51,19 @@ class OllamaBadgeGeneratorTest {
     private fun generator(url: String) =
         OllamaBadgeGenerator(url, "qwen2.5:1.5b", Duration.ofSeconds(5))
 
+    private fun request(streakDays: Int = 5) = BadgeRequest(
+        name = "Ciunas",
+        streakDays = streakDays,
+        color = "#1D4ED8",
+        metal = "#B87333",
+        tier = "BRONZE"
+    )
+
     @Test
     fun `a well-formed answer is unwrapped and parsed`() {
         val url = startServer(200, wrapper(validAnswer))
 
-        val badge = generator(url).generate(10)
+        val badge = generator(url).generate(request(10))
 
         assertNotNull(badge)
         assertEquals("Golden Runner", badge!!.title)
@@ -68,11 +76,15 @@ class OllamaBadgeGeneratorTest {
     fun `the request asks for json, without streaming, for the requested streak`() {
         val url = startServer(200, wrapper(validAnswer))
 
-        generator(url).generate(5)
+        generator(url).generate(request())
 
         assertTrue(receivedBody.contains("\"format\":\"json\""))
         assertTrue(receivedBody.contains("\"stream\":false"))
-        assertTrue(receivedBody.contains("5-day"))
+        assertTrue(receivedBody.contains("Ciunas"), "the prompt names the owner")
+        assertTrue(receivedBody.contains("5 consecutive days"))
+        assertTrue(receivedBody.contains("#1D4ED8"), "the prompt carries the owner's palette")
+        assertTrue(receivedBody.contains("BRONZE"), "the prompt carries the tier")
+        assertTrue(receivedBody.contains("monogram"), "the prompt asks for something personal")
         assertTrue(receivedBody.contains("qwen2.5:1.5b"))
         assertTrue(receivedBody.contains("<svg"), "the prompt carries a worked example")
     }
@@ -81,14 +93,14 @@ class OllamaBadgeGeneratorTest {
     fun `a server error reports failure so the template is used`() {
         val url = startServer(500, "boom")
 
-        assertNull(generator(url).generate(3))
+        assertNull(generator(url).generate(request(3)))
     }
 
     @Test
     fun `an answer without the response wrapper reports failure`() {
         val url = startServer(200, validAnswer)
 
-        assertNull(generator(url).generate(3))
+        assertNull(generator(url).generate(request(3)))
     }
 
     @Test
@@ -96,20 +108,20 @@ class OllamaBadgeGeneratorTest {
         val incomplete = """{"title":"x","color":"#FFFFFF"}"""
         val url = startServer(200, wrapper(incomplete))
 
-        assertNull(generator(url).generate(3))
+        assertNull(generator(url).generate(request(3)))
     }
 
     @Test
     fun `an answer that is not json reports failure`() {
         val url = startServer(200, wrapper("not json at all"))
 
-        assertNull(generator(url).generate(3))
+        assertNull(generator(url).generate(request(3)))
     }
 
     @Test
     fun `an unreachable server reports failure instead of throwing`() {
         val deadPort = ServerSocket(0).use { it.localPort }
 
-        assertNull(generator("http://127.0.0.1:$deadPort").generate(3))
+        assertNull(generator("http://127.0.0.1:$deadPort").generate(request(3)))
     }
 }

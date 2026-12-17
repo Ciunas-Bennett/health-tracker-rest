@@ -2,18 +2,23 @@ package ie.setu.badges
 
 import ie.setu.domain.Badge
 import ie.setu.domain.BadgeMilestones
-import ie.setu.domain.StreakCalculator
 import ie.setu.domain.repository.ActivityDAO
 import ie.setu.domain.repository.BadgeDAO
+import ie.setu.domain.repository.UserDAO
 import io.github.oshai.kotlinlogging.KotlinLogging
+import org.joda.time.DateTime
 import org.joda.time.LocalDate
+import java.util.Locale
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.Executor
 import java.util.concurrent.Executors
 
-private const val MAX_TITLE_LENGTH = 80
-private const val MAX_DESCRIPTION_LENGTH = 200
-private val COLOR_PATTERN = Regex("^#[0-9A-Fa-f]{6}$")
+private const val MAX_NAME_LENGTH = 18
+private const val MINTED_PATTERN = "MMM yyyy"
+
+/** The model is asked twice and the richer emblem is kept: it is not reliable
+ *  enough for one attempt to be the badge, and generation is cached anyway. */
+private const val ATTEMPTS = 2
 
 private val logger = KotlinLogging.logger {}
 
@@ -28,12 +33,14 @@ private val logger = KotlinLogging.logger {}
 class BadgeService(
     private val badgeDAO: BadgeDAO = BadgeDAO(),
     private val activityDAO: ActivityDAO = ActivityDAO(),
+    private val userDAO: UserDAO = UserDAO(),
     private val generator: BadgeGenerator = OllamaBadgeGenerator.fromEnvironment(),
     private val executor: Executor = backgroundExecutor()
 ) {
 
     /** Users with a check queued or running, so repeated reads queue one check. */
     private val inFlight = ConcurrentHashMap.newKeySet<Int>()
+    private val lookup = BadgeAwardLookup(activityDAO, badgeDAO)
 
     /** Queues the check for the user's current streak and returns immediately. */
     fun checkForNewBadges(userId: Int) = schedule(userId)
@@ -48,29 +55,18 @@ class BadgeService(
      * opening it repairs those, and the page shows the result on its next load.
      */
     fun ensureBadges(userId: Int) {
-        if (!inFlight.contains(userId) && hasUnawardedMilestone(userId)) {
+        if (!inFlight.contains(userId) && lookup.hasUnawardedMilestone(userId)) {
             schedule(userId)
         }
     }
 
     /** Awards every milestone the user's streak has reached but not yet earned. */
     fun awardReachedMilestones(userId: Int, today: LocalDate = LocalDate.now()): List<Badge> {
-        val streak = StreakCalculator.currentStreak(activityDates(userId), today)
+        val streak = lookup.streakOf(userId, today)
         return BadgeMilestones.reachedBy(streak)
             .filterNot { badgeDAO.existsFor(userId, it) }
             .mapNotNull { award(userId, it) }
     }
-
-    private fun hasUnawardedMilestone(userId: Int): Boolean {
-        val reached = BadgeMilestones.reachedBy(streakOf(userId))
-        return reached.any { !badgeDAO.existsFor(userId, it) }
-    }
-
-    private fun streakOf(userId: Int): Int =
-        StreakCalculator.currentStreak(activityDates(userId))
-
-    private fun activityDates(userId: Int): List<LocalDate> =
-        activityDAO.findByUserId(userId).map { it.started.toLocalDate() }
 
     /**
      * A badge is a bonus, never a precondition: whatever happens in the
@@ -93,53 +89,56 @@ class BadgeService(
         }
     }
 
-    private fun award(userId: Int, streakDays: Int): Badge? {
-        val template = TemplateBadge.forStreak(streakDays)
-        val chosen = generator.generate(streakDays)?.let { validated(it, streakDays) } ?: template
-        val svg = SvgSanitiser.sanitise(chosen.svg) ?: SvgSanitiser.sanitise(template.svg)
-        return svg?.let { store(userId, streakDays, chosen, it) }
+    private fun award(userId: Int, streakDays: Int): Badge? =
+        ownerOf(userId)?.let { owner -> awardTo(designFor(userId, owner, streakDays)) }
+
+    /** No name means no badge: a badge nobody is named on is not worth storing. */
+    private fun ownerOf(userId: Int): String? =
+        userDAO.findById(userId)?.name?.trim()?.takeIf { it.isNotEmpty() }
+
+    private fun designFor(userId: Int, owner: String, streakDays: Int) = BadgeDesign(
+        userId = userId,
+        name = owner.substringBefore(' ').take(MAX_NAME_LENGTH),
+        streakDays = streakDays,
+        palette = BadgePalette.forBadge(userId, streakDays),
+        minted = DateTime.now().toString(MINTED_PATTERN, Locale.ENGLISH).uppercase(Locale.ENGLISH)
+    )
+
+    private fun awardTo(design: BadgeDesign): Badge? {
+        val request = BadgeRequest(
+            name = design.name,
+            streakDays = design.streakDays,
+            color = design.palette,
+            metal = design.tier.metal,
+            tier = design.tier.label
+        )
+        val chosen = bestOf(request, design)
+        val artwork = SvgSanitiser.sanitise(chosen.svg) ?: TemplateBadge.SVG
+        val svg = BadgeComposer.compose(artwork, design) ?: return null
+        return store(design, chosen, svg)
     }
 
+    /** @return the richest usable candidate, or the template when none is usable. */
+    private fun bestOf(request: BadgeRequest, design: BadgeDesign): GeneratedBadge =
+        (1..ATTEMPTS)
+            .mapNotNull { generator.generate(request)?.let { BadgeText.validated(it, design) } }
+            .maxByOrNull { BadgeText.richness(it.svg) }
+            ?: TemplateBadge.forStreak(design.streakDays)
+
     /** @return the stored badge, or null when that milestone is already awarded. */
-    private fun store(userId: Int, streakDays: Int, chosen: GeneratedBadge, svg: String): Badge? {
+    private fun store(design: BadgeDesign, chosen: GeneratedBadge, svg: String): Badge? {
         val badge = Badge(
-            userId = userId,
-            streakDays = streakDays,
-            title = chosen.title,
+            userId = design.userId,
+            streakDays = design.streakDays,
+            title = BadgeText.withIdentity(chosen.title, design),
             description = chosen.description,
-            color = chosen.color,
+            // the palette is the guarantee; the model's own colour is not used
+            color = design.palette,
             svg = svg
         )
         val id = badgeDAO.save(badge) ?: return null
-        logger.info { "Awarded the $streakDays-day badge to user $userId" }
+        logger.info { "Awarded the ${design.streakDays}-day badge to user ${design.userId}" }
         return badge.copy(id = id)
-    }
-
-    /**
-     * @return the badge with trimmed fields, or null when it cannot be stored
-     *         safely. A title that does not name the milestone is replaced by
-     *         the template's: a 3-day badge claiming to be a 10-day one is
-     *         wrong however good the artwork is, and no model is relied on for
-     *         that detail.
-     */
-    private fun validated(generated: GeneratedBadge, streakDays: Int): GeneratedBadge? {
-        val title = generated.title.trim()
-        val description = generated.description.trim()
-        val color = generated.color.trim()
-        val usable = title.isNotEmpty() && title.length <= MAX_TITLE_LENGTH &&
-            description.isNotEmpty() && description.length <= MAX_DESCRIPTION_LENGTH &&
-            COLOR_PATTERN.matches(color)
-        if (!usable) {
-            logger.debug { "Rejected a generated badge and used the template instead" }
-            return null
-        }
-        val honestTitle = if (title.contains(streakDays.toString())) {
-            title
-        } else {
-            logger.debug { "The generated title did not name the $streakDays-day streak; using the template title" }
-            TemplateBadge.forStreak(streakDays).title
-        }
-        return GeneratedBadge(honestTitle, description, color, generated.svg)
     }
 
     private companion object {

@@ -1,11 +1,15 @@
 package ie.setu.badges
 
-/** A badge as the generator produced it, before validation and sanitising. */
-data class GeneratedBadge(
-    val title: String,
-    val description: String,
+/**
+ * What the badge is for: enough context for the model to compose something
+ * that belongs to this person and this milestone rather than a generic emblem.
+ */
+data class BadgeRequest(
+    val name: String,
+    val streakDays: Int,
     val color: String,
-    val svg: String
+    val metal: String,
+    val tier: String
 )
 
 /**
@@ -14,5 +18,5 @@ data class GeneratedBadge(
  * template fallback.
  */
 fun interface BadgeGenerator {
-    fun generate(streakDays: Int): GeneratedBadge?
+    fun generate(request: BadgeRequest): GeneratedBadge?
 }
