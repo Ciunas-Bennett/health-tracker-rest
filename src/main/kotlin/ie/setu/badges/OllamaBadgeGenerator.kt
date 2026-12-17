@@ -51,9 +51,9 @@ class OllamaBadgeGenerator(
      * stalls mid-body would hold this worker thread forever; the future's
      * timeout covers the body too.
      */
-    override fun generate(streakDays: Int): GeneratedBadge? {
+    override fun generate(request: BadgeRequest): GeneratedBadge? {
         val exchange = try {
-            client.sendAsync(request(streakDays), HttpResponse.BodyHandlers.ofString())
+            client.sendAsync(request(request), HttpResponse.BodyHandlers.ofString())
         } catch (e: IllegalArgumentException) {
             logger.warn(e) { "OLLAMA_URL is not a valid URL; the template badge will be used" }
             return null
@@ -78,10 +78,10 @@ class OllamaBadgeGenerator(
         }
     }
 
-    private fun request(streakDays: Int): HttpRequest {
+    private fun request(badge: BadgeRequest): HttpRequest {
         val payload = jsonObjectMapper().createObjectNode().apply {
             put("model", model)
-            put("prompt", BadgePrompt.forStreak(streakDays))
+            put("prompt", BadgePrompt.forRequest(badge))
             put("stream", false)
             put("format", "json")
             putObject("options").apply {
