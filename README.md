@@ -254,9 +254,55 @@ overall and **80% line per package** (the bootstrap classes — `App.kt` and the
 service). The report for `main` is published at
 <https://ciunas-bennett.github.io/health-tracker-rest/>.
 
+## Architecture
+
+Two repositories, two deployments, one product:
+
+```
+  browser
+     |
+     |  Vue 3 SPA (GitHub Pages)          -- static build, VITE_API_URL baked in at build time
+     v
+  Javalin API (OpenShift, S2I)            -- JSON + Bearer JWT, owner-scoped
+     |                    \
+     |                     `-- Ollama Service (in-cluster, CPU)      -- badge artwork on demand
+     v
+  PostgreSQL (OpenShift)                  -- users, activities, goals, badges
+```
+
+| Part | Repository | Deployed to | Notes |
+|---|---|---|---|
+| REST API | [health-tracker-rest](https://github.com/Ciunas-Bennett/health-tracker-rest) | OpenShift (`health-tracker-rest` in `agile-26-ciunas-bennett`) | S2I from the CI build artifact; Recreate strategy |
+| Web client | [health-tracker-web](https://github.com/Ciunas-Bennett/health-tracker-web) | GitHub Pages | https://ciunas-bennett.github.io/health-tracker-web/ |
+| Model server | this repo (`k8s/ollama.yaml`) | OpenShift | `qwen2.5:1.5b` on CPU, models on a PVC, no public Route |
+
+The two halves are wired by configuration rather than by code: the SPA is built
+with `VITE_API_URL` pointing at the API's route, and the API allows that origin
+through `WEB_ORIGIN`. Neither repository can break the other's build.
+
+## Configuration
+
+Everything the service reads from its environment, with the values the
+deployment uses:
+
+| Variable | Default | Purpose |
+|---|---|---|
+| `PORT` | `8080` | listen port (the platform assigns it in a container) |
+| `POSTGRESQL_HOST` | `localhost` | `localhost` selects the in-memory H2 database for development; anything else is PostgreSQL |
+| `POSTGRESQL_SERVICE_PORT` | `5432` | database port |
+| `POSTGRESQL_DATABASE` | `""` | database name |
+| `POSTGRESQL_USER` / `POSTGRESQL_PASSWORD` | `sa` / `""` | database credentials |
+| `WEB_ORIGIN` | `http://localhost:5173` | comma-separated CORS origins; the deployment passes the Pages origin plus the Vite dev server |
+| `JWT_SECRET` | random per start | token-signing key (>=32 chars in production); the deploy job stores it in the OpenShift Secret `health-tracker-jwt` |
+| `OLLAMA_URL` | `http://localhost:11434` | model server; the deployment sets `http://ollama:11434` |
+| `OLLAMA_MODEL` | `qwen2.5:1.5b` | model used for badge artwork (see "Choosing the model") |
+
+Test-only variables: `E2E_WEB_URL` and `E2E_CHROME_BINARY` retarget the browser
+suite, `TEST_JWT_SECRET` is pinned by the test server.
+
 ## CI/CD
 
-- **`main.yml`** (push to `main`): build → Dokka docs → tests + coverage gate → deploy to OpenShift via S2I (also sets `WEB_ORIGIN` on the deployment) → publish the coverage report to GitHub Pages.
+- **`main.yml`** (push to `main`): build -> Dokka docs -> tests + coverage gate -> deploy to OpenShift via S2I (also sets `WEB_ORIGIN` on the deployment) -> publish the coverage report to GitHub Pages -> run the browser suite against the fresh deployment.
 - **`detekt.yml`** (PRs): static analysis gate.
 - AI code review: the CodeRabbit GitHub App reviewed pull requests during
   Phases 0–5; its free plan now requires a repository with 10+ stars, so the
@@ -276,6 +322,31 @@ revision serves traffic, so an authenticated revision and an unauthenticated one
 never simultaneously reachable on the public route. Consequently, a rollback to a
 pre-authentication revision must not serve traffic against the production database —
 treat such exposure as a data incident.
+
+### What the pipeline does to the cluster
+
+1. Applies `k8s/ollama.yaml`, so the model server's version is the committed,
+   pinned one rather than whatever was applied by hand.
+2. Sets `OLLAMA_URL`, `WEB_ORIGIN`, and the JWT key (from an OpenShift Secret,
+   so the key is never a literal Deployment value).
+3. Patches the strategy to Recreate and starts the S2I build from `target/`.
+4. Waits for the rollout, then runs the browser suite against it.
+
+### Deploy identity
+
+CI does not use a personal login token. It authenticates as the service account
+`github-deploy`, which holds `admin` in this project only, with a one-year bound
+token stored as the `OPENSHIFT_TOKEN` secret; the API server's certificate is
+verified against `OPENSHIFT_CA_CERT` rather than skipped. Rotating the token is
+one command:
+
+```bash
+oc create token github-deploy -n agile-26-ciunas-bennett --duration=8760h \
+  | gh secret set OPENSHIFT_TOKEN -R Ciunas-Bennett/health-tracker-rest
+```
+
+Freeing it entirely: `oc delete sa github-deploy` invalidates every token issued
+to it (recreate the account, role binding and secret afterwards).
 
 ## License
 
