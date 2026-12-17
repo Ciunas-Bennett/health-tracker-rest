@@ -21,7 +21,9 @@ internal class BadgeAwardLookup(
      * so does one that lapsed before its badge was generated.
      */
     fun bestStreakOf(userId: Int, today: LocalDate = LocalDate.now()): Int {
-        val dates = activityDates(userId)
+        // activities dated in the future are ignored everywhere else, so they
+        // must not earn a badge here either
+        val dates = activityDates(userId).filterNot { it.isAfter(today) }
         return maxOf(
             StreakCalculator.currentStreak(dates, today),
             StreakCalculator.longestStreak(dates)

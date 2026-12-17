@@ -40,16 +40,26 @@ internal object BadgeText {
         .toSet()
         .size
 
-    /** A title that names its owner and its milestone, trimmed to a storable length. */
+    /**
+     * A title that names its owner and its milestone.
+     *
+     * The milestone is matched as a whole number, so "3" is not found inside
+     * "30" or "13"; and if the composed title has to be shortened it falls back
+     * to the canonical form rather than losing the owner or the streak.
+     */
     fun withIdentity(title: String, design: BadgeDesign): String {
         val trimmed = title.trim()
         val days = design.streakDays.toString()
-        val withDays = if (trimmed.contains(days)) trimmed else "$days-Day Streak"
-        val withName = if (withDays.lowercase(Locale.ENGLISH).contains(design.name.lowercase(Locale.ENGLISH))) {
-            withDays
+        val mentionsDays = Regex("\\b$days\\b").containsMatchIn(trimmed)
+        val core = if (mentionsDays) trimmed else "$days-Day Streak"
+        val named = if (core.lowercase(Locale.ENGLISH).contains(design.name.lowercase(Locale.ENGLISH))) {
+            core
         } else {
-            "${design.name} - $withDays"
+            "${design.name} - $core"
         }
-        return withName.take(MAX_TITLE_LENGTH)
+        return if (named.length <= MAX_TITLE_LENGTH) named else canonicalTitle(design)
     }
+
+    private fun canonicalTitle(design: BadgeDesign): String =
+        "${design.name} - ${design.streakDays}-Day Streak".take(MAX_TITLE_LENGTH)
 }
